@@ -2,6 +2,9 @@
 
 这是一个基于 `Vue 3 + Flask + SQLite` 的宠物领养平台示例项目。前端使用 Vue CDN，后端使用 Flask，数据库使用 Python 标准库自带的 SQLite。
 
+<img width="1280" height="623" alt="4101b78c0fe9c5bd61b4ec2474dcde81_720" src="https://github.com/user-attachments/assets/3cfcb12a-1d73-47e7-a3b4-ea0fa89482f5" />
+
+
 ## 功能
 
 - 浏览和筛选待领养宠物
