@@ -1,0 +1,792 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>宠物领养平台后台管理</title>
+  <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+  <style>
+    :root {
+      --ink: #1f2933;
+      --muted: #667085;
+      --line: #d9e2ec;
+      --paper: #f6f8f9;
+      --panel: #ffffff;
+      --teal: #167c80;
+      --teal-dark: #0f5f62;
+      --blue: #355c7d;
+      --coral: #e66f51;
+      --red: #c2412d;
+      --shadow: 0 18px 50px rgba(31, 41, 51, 0.12);
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      background: var(--paper);
+      color: var(--ink);
+      font-family: "Noto Sans SC", "Microsoft YaHei", sans-serif;
+    }
+
+    button,
+    input,
+    select,
+    textarea {
+      font: inherit;
+    }
+
+    button {
+      cursor: pointer;
+    }
+
+    a {
+      color: inherit;
+      text-decoration: none;
+    }
+
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      border-bottom: 1px solid var(--line);
+      background: rgba(255, 255, 255, 0.94);
+      backdrop-filter: blur(14px);
+    }
+
+    .nav,
+    .page {
+      width: min(1220px, calc(100% - 36px));
+      margin: 0 auto;
+    }
+
+    .nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 15px 0;
+    }
+
+    .brand {
+      display: grid;
+      gap: 2px;
+    }
+
+    .brand strong {
+      font-size: 20px;
+    }
+
+    .brand span {
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .nav-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      justify-content: flex-end;
+    }
+
+    .page {
+      padding: 24px 0 60px;
+    }
+
+    .btn {
+      display: inline-flex;
+      min-height: 38px;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      border: 1px solid transparent;
+      border-radius: 6px;
+      padding: 8px 12px;
+      background: white;
+      color: var(--ink);
+      font-weight: 800;
+    }
+
+    .btn-primary {
+      background: var(--teal);
+      color: white;
+    }
+
+    .btn-primary:hover {
+      background: var(--teal-dark);
+    }
+
+    .btn-secondary {
+      border-color: var(--line);
+    }
+
+    .btn-danger {
+      background: var(--red);
+      color: white;
+    }
+
+    .btn-ghost {
+      border-color: transparent;
+      background: transparent;
+      color: var(--teal);
+    }
+
+    .summary {
+      display: grid;
+      grid-template-columns: 1.5fr repeat(4, minmax(120px, 0.45fr));
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+
+    .panel,
+    .metric {
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: var(--panel);
+      padding: 16px;
+      box-shadow: 0 8px 24px rgba(31, 41, 51, 0.04);
+    }
+
+    .panel h2,
+    .metric h3 {
+      margin: 0;
+    }
+
+    .panel p {
+      margin: 8px 0 0;
+      color: var(--muted);
+      line-height: 1.65;
+      word-break: break-all;
+    }
+
+    .metric h3 {
+      color: var(--muted);
+      font-size: 14px;
+    }
+
+    .metric strong {
+      display: block;
+      margin-top: 10px;
+      color: var(--blue);
+      font-size: 30px;
+      line-height: 1;
+    }
+
+    .toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin: 18px 0 12px;
+    }
+
+    .tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .tab {
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      padding: 9px 12px;
+      background: white;
+      color: var(--ink);
+      font-weight: 800;
+    }
+
+    .tab.active {
+      border-color: var(--teal);
+      background: var(--teal);
+      color: white;
+    }
+
+    .table-wrap {
+      overflow: auto;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: white;
+    }
+
+    table {
+      width: 100%;
+      min-width: 1060px;
+      border-collapse: collapse;
+      font-size: 14px;
+    }
+
+    th,
+    td {
+      border-bottom: 1px solid var(--line);
+      padding: 10px 11px;
+      text-align: left;
+      vertical-align: top;
+    }
+
+    th {
+      background: #eef4f4;
+      color: #344054;
+      white-space: nowrap;
+    }
+
+    td {
+      color: #344054;
+      line-height: 1.55;
+    }
+
+    .text-cell {
+      max-width: 260px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .row-actions {
+      display: flex;
+      gap: 6px;
+      white-space: nowrap;
+    }
+
+    .empty {
+      border: 1px dashed var(--line);
+      border-radius: 8px;
+      padding: 28px;
+      background: white;
+      color: var(--muted);
+      text-align: center;
+    }
+
+    .modal-mask {
+      position: fixed;
+      inset: 0;
+      z-index: 30;
+      display: grid;
+      place-items: center;
+      padding: 18px;
+      background: rgba(12, 18, 24, 0.56);
+    }
+
+    .modal {
+      width: min(860px, 100%);
+      max-height: calc(100vh - 36px);
+      overflow: auto;
+      border-radius: 8px;
+      background: white;
+      box-shadow: var(--shadow);
+    }
+
+    .modal-head {
+      display: flex;
+      align-items: start;
+      justify-content: space-between;
+      gap: 14px;
+      border-bottom: 1px solid var(--line);
+      padding: 17px 18px;
+    }
+
+    .modal-head h2 {
+      margin: 0;
+      font-size: 22px;
+    }
+
+    .modal-body {
+      padding: 18px;
+    }
+
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    .field {
+      display: grid;
+      gap: 7px;
+    }
+
+    .field.full {
+      grid-column: 1 / -1;
+    }
+
+    .field label {
+      color: #425466;
+      font-size: 13px;
+      font-weight: 800;
+    }
+
+    .field input,
+    .field select,
+    .field textarea {
+      width: 100%;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      padding: 10px 11px;
+      background: white;
+      color: var(--ink);
+      outline: none;
+    }
+
+    .field textarea {
+      min-height: 92px;
+      resize: vertical;
+    }
+
+    .field input:focus,
+    .field select:focus,
+    .field textarea:focus {
+      border-color: var(--teal);
+      box-shadow: 0 0 0 3px rgba(22, 124, 128, 0.14);
+    }
+
+    .modal-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      margin-top: 16px;
+    }
+
+    .icon-btn {
+      display: grid;
+      width: 36px;
+      height: 36px;
+      place-items: center;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      background: white;
+      font-size: 22px;
+      line-height: 1;
+    }
+
+    .toast {
+      position: fixed;
+      right: 18px;
+      bottom: 18px;
+      z-index: 40;
+      max-width: min(420px, calc(100vw - 36px));
+      border: 1px solid rgba(22, 124, 128, 0.3);
+      border-radius: 8px;
+      padding: 12px 14px;
+      background: white;
+      box-shadow: var(--shadow);
+      font-weight: 800;
+    }
+
+    [v-cloak] {
+      display: none;
+    }
+
+    @media (max-width: 900px) {
+      .summary,
+      .form-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .toolbar,
+      .nav {
+        align-items: flex-start;
+        flex-direction: column;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div id="app" v-cloak>
+    <header class="topbar">
+      <nav class="nav">
+        <span class="brand">
+          <strong>宠物领养平台后台</strong>
+          <span>本地开发管理页，可管理宠物、申请、志愿者和订阅数据</span>
+        </span>
+        <span class="nav-actions">
+          <a class="btn btn-secondary" href="/">返回前台</a>
+          <button class="btn btn-primary" type="button" @click="loadAll">刷新数据</button>
+        </span>
+      </nav>
+    </header>
+
+    <main class="page">
+      <section class="summary">
+        <article class="panel">
+          <h2>SQLite 数据库文件</h2>
+          <p>{{ database.path }}</p>
+          <p>文件大小：{{ database.sizeBytes }} bytes</p>
+        </article>
+        <article class="metric" v-for="item in metrics" :key="item.label">
+          <h3>{{ item.label }}</h3>
+          <strong>{{ item.value }}</strong>
+        </article>
+      </section>
+
+      <section class="toolbar">
+        <div class="tabs">
+          <button
+            v-for="item in tabs"
+            :key="item.key"
+            class="tab"
+            :class="{ active: tab === item.key }"
+            type="button"
+            @click="tab = item.key"
+          >
+            {{ item.label }}
+          </button>
+        </div>
+        <button class="btn btn-primary" type="button" @click="openCreate">新增{{ currentConfig.label }}</button>
+      </section>
+
+      <section v-if="activeRows.length === 0" class="empty">暂无数据，可以点击右上角新增。</section>
+
+      <section v-else class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th v-for="field in currentConfig.columns" :key="field.key">{{ field.label }}</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="row in activeRows" :key="tab + row.id">
+              <td v-for="field in currentConfig.columns" :key="field.key">
+                <span class="text-cell">{{ displayValue(row, field) }}</span>
+              </td>
+              <td>
+                <span class="row-actions">
+                  <button class="btn btn-secondary" type="button" @click="openEdit(row)">编辑</button>
+                  <button class="btn btn-danger" type="button" @click="deleteRow(row)">删除</button>
+                </span>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+    </main>
+
+    <div class="modal-mask" v-if="editing" @click.self="closeModal">
+      <form class="modal" @submit.prevent="saveRow">
+        <div class="modal-head">
+          <h2>{{ editingMode === 'create' ? '新增' : '编辑' }}{{ currentConfig.label }}</h2>
+          <button class="icon-btn" type="button" aria-label="关闭" @click="closeModal">×</button>
+        </div>
+        <div class="modal-body">
+          <div class="form-grid">
+            <label
+              v-for="field in currentConfig.form"
+              :key="field.key"
+              class="field"
+              :class="{ full: field.full }"
+            >
+              <span>{{ field.label }}</span>
+              <select v-if="field.type === 'select'" v-model="form[field.key]" :required="field.required">
+                <option value="">请选择</option>
+                <option v-for="option in field.options" :key="option.value" :value="option.value">
+                  {{ option.label }}
+                </option>
+              </select>
+              <select v-else-if="field.type === 'petSelect'" v-model.number="form[field.key]" :required="field.required">
+                <option value="">请选择宠物</option>
+                <option v-for="pet in pets" :key="pet.id" :value="pet.id">
+                  {{ pet.name }} / {{ speciesLabel(pet.species) }} / {{ pet.city }}
+                </option>
+              </select>
+              <textarea v-else-if="field.type === 'textarea'" v-model.trim="form[field.key]" :required="field.required"></textarea>
+              <select v-else-if="field.type === 'boolean'" v-model="form[field.key]">
+                <option :value="true">是</option>
+                <option :value="false">否</option>
+              </select>
+              <input v-else v-model.trim="form[field.key]" :type="field.type || 'text'" :required="field.required">
+            </label>
+          </div>
+          <div class="modal-actions">
+            <button class="btn btn-secondary" type="button" @click="closeModal">取消</button>
+            <button class="btn btn-primary" type="submit">{{ editingMode === 'create' ? '新增' : '保存' }}</button>
+          </div>
+        </div>
+      </form>
+    </div>
+
+    <div class="toast" v-if="toast">{{ toast }}</div>
+  </div>
+
+  <script>
+    const { createApp } = Vue;
+
+    const petForm = [
+      { key: "name", label: "名称", required: true },
+      { key: "species", label: "类型", type: "select", required: true, options: [
+        { value: "dog", label: "狗狗" },
+        { value: "cat", label: "猫咪" }
+      ] },
+      { key: "breed", label: "品种", required: true },
+      { key: "ageGroup", label: "年龄阶段", type: "select", required: true, options: [
+        { value: "baby", label: "幼年" },
+        { value: "young", label: "青年" },
+        { value: "adult", label: "成年" },
+        { value: "senior", label: "老年" }
+      ] },
+      { key: "ageText", label: "年龄描述", required: true },
+      { key: "gender", label: "性别", required: true },
+      { key: "city", label: "城市", required: true },
+      { key: "personality", label: "性格标签", required: true },
+      { key: "healthStatus", label: "健康状态", required: true },
+      { key: "imageUrl", label: "图片地址", required: true, full: true },
+      { key: "description", label: "介绍", type: "textarea", required: true, full: true },
+      { key: "featured", label: "是否推荐", type: "boolean" },
+      { key: "status", label: "状态", type: "select", options: [
+        { value: "available", label: "可领养" },
+        { value: "unavailable", label: "不可领养" }
+      ] }
+    ];
+
+    createApp({
+      data() {
+        return {
+          tab: "pets",
+          database: { path: "", exists: false, sizeBytes: 0 },
+          pets: [],
+          volunteers: [],
+          adoptions: [],
+          subscriptions: [],
+          editing: false,
+          editingMode: "create",
+          form: {},
+          toast: "",
+          tabs: [
+            { key: "pets", label: "宠物信息" },
+            { key: "adoptions", label: "领养申请" },
+            { key: "volunteers", label: "志愿者报名" },
+            { key: "subscriptions", label: "订阅记录" }
+          ]
+        };
+      },
+      computed: {
+        configs() {
+          return {
+            pets: {
+              label: "宠物",
+              endpoint: "/api/admin/pets",
+              rows: this.pets,
+              columns: [
+                { key: "id", label: "ID" },
+                { key: "name", label: "名称" },
+                { key: "species", label: "类型", formatter: this.speciesLabel },
+                { key: "breed", label: "品种" },
+                { key: "ageText", label: "年龄" },
+                { key: "gender", label: "性别" },
+                { key: "city", label: "城市" },
+                { key: "personality", label: "性格" },
+                { key: "healthStatus", label: "健康状态" },
+                { key: "featured", label: "推荐", formatter: (value) => value ? "是" : "否" },
+                { key: "status", label: "状态" }
+              ],
+              form: petForm,
+              blank: {
+                name: "",
+                species: "dog",
+                breed: "",
+                ageGroup: "young",
+                ageText: "",
+                gender: "公",
+                city: "",
+                personality: "friendly,playful",
+                healthStatus: "",
+                description: "",
+                imageUrl: "",
+                featured: false,
+                status: "available"
+              },
+              toPayload: (form) => ({
+                ...form,
+                personality: String(form.personality || "").split(",").map((item) => item.trim()).filter(Boolean)
+              })
+            },
+            adoptions: {
+              label: "领养申请",
+              endpoint: "/api/admin/adoptions",
+              rows: this.adoptions,
+              columns: [
+                { key: "id", label: "ID" },
+                { key: "pet_name", label: "宠物" },
+                { key: "applicant_name", label: "申请人" },
+                { key: "phone", label: "电话" },
+                { key: "email", label: "邮箱" },
+                { key: "city", label: "城市" },
+                { key: "housing", label: "居住情况" },
+                { key: "experience", label: "养宠经验" },
+                { key: "message", label: "补充说明" },
+                { key: "created_at", label: "提交时间" }
+              ],
+              form: [
+                { key: "petId", label: "宠物", type: "petSelect", required: true },
+                { key: "applicantName", label: "申请人", required: true },
+                { key: "phone", label: "电话", required: true },
+                { key: "email", label: "邮箱", type: "email", required: true },
+                { key: "city", label: "城市", required: true },
+                { key: "housing", label: "居住情况", required: true },
+                { key: "experience", label: "养宠经验", required: true },
+                { key: "message", label: "补充说明", type: "textarea", required: true, full: true }
+              ],
+              blank: { petId: "", applicantName: "", phone: "", email: "", city: "", housing: "", experience: "", message: "" },
+              fromRow: (row) => ({
+                petId: row.pet_id,
+                applicantName: row.applicant_name,
+                phone: row.phone,
+                email: row.email,
+                city: row.city,
+                housing: row.housing,
+                experience: row.experience,
+                message: row.message
+              })
+            },
+            volunteers: {
+              label: "志愿者",
+              endpoint: "/api/admin/volunteers",
+              rows: this.volunteers,
+              columns: [
+                { key: "id", label: "ID" },
+                { key: "name", label: "姓名" },
+                { key: "phone", label: "电话" },
+                { key: "email", label: "邮箱" },
+                { key: "city", label: "城市" },
+                { key: "availability", label: "可参与时间" },
+                { key: "skills", label: "技能" },
+                { key: "motivation", label: "报名原因" },
+                { key: "created_at", label: "提交时间" }
+              ],
+              form: [
+                { key: "name", label: "姓名", required: true },
+                { key: "phone", label: "电话", required: true },
+                { key: "email", label: "邮箱", type: "email", required: true },
+                { key: "city", label: "城市", required: true },
+                { key: "availability", label: "可参与时间", required: true },
+                { key: "skills", label: "技能", required: true },
+                { key: "motivation", label: "报名原因", type: "textarea", required: true, full: true }
+              ],
+              blank: { name: "", phone: "", email: "", city: "", availability: "", skills: "", motivation: "" }
+            },
+            subscriptions: {
+              label: "订阅",
+              endpoint: "/api/admin/subscriptions",
+              rows: this.subscriptions,
+              columns: [
+                { key: "id", label: "ID" },
+                { key: "email", label: "邮箱" },
+                { key: "created_at", label: "提交时间" }
+              ],
+              form: [
+                { key: "email", label: "邮箱", type: "email", required: true }
+              ],
+              blank: { email: "" }
+            }
+          };
+        },
+        currentConfig() {
+          return this.configs[this.tab];
+        },
+        activeRows() {
+          return this.currentConfig.rows;
+        },
+        metrics() {
+          return [
+            { label: "宠物", value: this.pets.length },
+            { label: "领养申请", value: this.adoptions.length },
+            { label: "志愿者", value: this.volunteers.length },
+            { label: "订阅", value: this.subscriptions.length }
+          ];
+        }
+      },
+      mounted() {
+        this.loadAll();
+      },
+      methods: {
+        async loadAll() {
+          const [database, pets, volunteers, adoptions, subscriptions] = await Promise.all([
+            fetch("/api/admin/database").then((response) => response.json()),
+            fetch("/api/admin/pets").then((response) => response.json()),
+            fetch("/api/admin/volunteers").then((response) => response.json()),
+            fetch("/api/admin/adoptions").then((response) => response.json()),
+            fetch("/api/admin/subscriptions").then((response) => response.json())
+          ]);
+
+          this.database = database;
+          this.pets = pets.map((pet) => ({
+            ...pet,
+            personality: Array.isArray(pet.personality) ? pet.personality.join(",") : pet.personality
+          }));
+          this.volunteers = volunteers;
+          this.adoptions = adoptions;
+          this.subscriptions = subscriptions;
+        },
+        openCreate() {
+          this.editingMode = "create";
+          this.form = { ...this.currentConfig.blank };
+          this.editing = true;
+        },
+        openEdit(row) {
+          this.editingMode = "edit";
+          const fromRow = this.currentConfig.fromRow || ((item) => ({ ...item }));
+          this.form = { ...fromRow(row), id: row.id };
+          this.editing = true;
+        },
+        closeModal() {
+          this.editing = false;
+          this.form = {};
+        },
+        async saveRow() {
+          const config = this.currentConfig;
+          const toPayload = config.toPayload || ((form) => ({ ...form }));
+          const payload = toPayload(this.form);
+          delete payload.id;
+
+          const url = this.editingMode === "create" ? config.endpoint : `${config.endpoint}/${this.form.id}`;
+          const method = this.editingMode === "create" ? "POST" : "PUT";
+          const response = await fetch(url, {
+            method,
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload)
+          });
+          const data = await response.json();
+          if (!response.ok) {
+            this.showToast(data.message || "保存失败");
+            return;
+          }
+
+          this.showToast(data.message || "保存成功");
+          this.closeModal();
+          this.loadAll();
+        },
+        async deleteRow(row) {
+          const ok = window.confirm(`确定删除 ${this.currentConfig.label} #${row.id} 吗？`);
+          if (!ok) return;
+
+          const response = await fetch(`${this.currentConfig.endpoint}/${row.id}`, { method: "DELETE" });
+          const data = await response.json();
+          if (!response.ok) {
+            this.showToast(data.message || "删除失败");
+            return;
+          }
+
+          this.showToast(data.message || "删除成功");
+          this.loadAll();
+        },
+        displayValue(row, field) {
+          const value = row[field.key];
+          if (field.formatter) return field.formatter(value);
+          if (Array.isArray(value)) return value.join("，");
+          return value ?? "";
+        },
+        speciesLabel(value) {
+          return value === "dog" ? "狗狗" : value === "cat" ? "猫咪" : value;
+        },
+        showToast(message) {
+          this.toast = message;
+          window.clearTimeout(this.toastTimer);
+          this.toastTimer = window.setTimeout(() => {
+            this.toast = "";
+          }, 2800);
+        }
+      }
+    }).mount("#app");
+  </script>
+</body>
+</html>
