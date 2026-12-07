@@ -1,7 +1,6 @@
-__pycache__/
-*.pyc
-*.log
-.venv/
-venv/
+.DS_Store
+Thumbs.db
 .vscode/
 .idea/
+node_modules/
+dist/

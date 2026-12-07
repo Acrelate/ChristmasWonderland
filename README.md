@@ -1,53 +1,69 @@
-# 宠物领养平台
+# Christmas Wonderland
 
-这是一个基于 `Vue 3 + Flask + SQLite` 的宠物领养平台示例项目。前端使用 Vue CDN，后端使用 Flask，数据库使用 Python 标准库自带的 SQLite。
+**An interactive 3D Christmas tree experience, made of light, snow and wonder.**
 
-<img width="1280" height="623" alt="4101b78c0fe9c5bd61b4ec2474dcde81_720" src="https://github.com/user-attachments/assets/3cfcb12a-1d73-47e7-a3b4-ea0fa89482f5" />
+Christmas Wonderland is a browser-based winter scene built with Three.js. The project focuses on one thing: a Christmas tree that is unmistakably a Christmas tree — with a layered evergreen silhouette, dense pine foliage, ornaments, glowing garlands, snowfall and an aurora-lit night.
 
+## Features
 
-## 功能
+- **Layered 3D evergreen tree** — seven overlapping foliage tiers, radial branch sprays and thousands of instanced pine needles.
+- **Aurora garlands** — two luminous spiral ribbons winding around the tree.
+- **Christmas ornaments** — ruby, champagne-gold and icy-blue baubles, plus a dimensional star topper.
+- **Winter atmosphere** — animated snowfall, distant aurora lines, snowy ground, soft fog and gift boxes.
+- **Interactive camera** — drag to orbit, scroll to zoom, and click the star or ornaments.
+- **Three scene modes** — Calm, Magic and Showcase.
+- **Bloom lighting** — glow around the star, garlands and tiny lights.
 
-- 浏览和筛选待领养宠物
-- 查看平台统计数据
-- 提交领养申请
-- 提交志愿者申请
-- 订阅开放领养动态
+## Run locally
 
-## 使用 Conda 创建环境
+No build step or backend is required. The project uses native ES modules and an import map.
 
-```powershell
-conda create -n pet-adoption python=3.11
-conda activate pet-adoption
-cd D:\项目\宠物领养平台
-pip install -r requirements.txt
-```
+~~~bash
+git clone https://github.com/Acrelate/ChristmasWonderland.git
+cd ChristmasWonderland
+python -m http.server 8000
+~~~
 
-## 启动项目
+Open http://localhost:8000.
 
-```powershell
-python app.py
-```
+Opening index.html directly with a file URL may be blocked by browser module security. Use a local HTTP server instead.
 
-启动后访问：
+## Controls
 
-```text
-http://127.0.0.1:5000
-```
+| Action | Result |
+| --- | --- |
+| Drag | Rotate the camera |
+| Mouse wheel / trackpad | Zoom |
+| Click the star | Trigger a magical glow |
+| Click an ornament | Highlight the ornament |
+| Calm | Slow automatic rotation |
+| Magic | Brighter lights and faster rotation |
+| Showcase | Automatic camera orbit |
 
-第一次运行会自动创建 `pet_adoption.db` 并写入示例宠物数据。如果想恢复初始数据，可以删除 `pet_adoption.db` 后重新运行 `python app.py`。
+## Tech stack
 
-## 技术选型
+- Three.js — 3D rendering
+- OrbitControls — camera interaction
+- EffectComposer and UnrealBloomPass — post-processing glow
+- Native HTML, CSS and JavaScript — no framework or build tooling
 
-- 前端：Vue 3
-- 后端：Flask
-- 数据库：SQLite
+Three.js is loaded from jsDelivr via an import map. An internet connection is required.
 
-## API 概览
+## Project structure
 
-- `GET /api/health`
-- `GET /api/stats`
-- `GET /api/pets`
-- `GET /api/pets/<id>`
-- `POST /api/adoptions`
-- `POST /api/volunteers`
-- `POST /api/subscriptions`
+~~~text
+.
+├── index.html
+├── src/
+│   ├── main.js
+│   └── style.css
+└── README.md
+~~~
+
+## Project history
+
+This repository previously contained an unrelated pet adoption demo. That implementation remains available in earlier Git commits; the current default branch is dedicated to Christmas Wonderland.
+
+## License
+
+MIT
