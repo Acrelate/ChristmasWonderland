@@ -4,7 +4,7 @@
 
 ![A winter evening at the plaza, captured in WebGPU](public/previews/snowy-christmas-eve.png)
 
-The local V2 build opens straight into a real-time winter village. Follow the lanterns past the market and frozen pond, or skip the opening shot and orbit the plaza. Legacy introduction links open the village directly. The original `#/scenes/snowy-christmas-eve` link still works. The public links reflect the last deployed version.
+The local V2 build opens straight into a real-time winter village. Follow the lanterns past the market and frozen pond, or skip the opening shot and explore freely. Legacy introduction links open the village directly. The original `#/scenes/snowy-christmas-eve` link still works. The public links reflect the last deployed version.
 
 ## Fireside room · 松影平安夜
 
@@ -12,6 +12,7 @@ The local V2 build opens straight into a real-time winter village. Follow the la
 
 ## Explore
 
+- Choose **北境极光** for the northern skyline or **林间雪径** for the lantern trail. See the [landscape notes and local measurements](docs/planning/winter-landscape.md).
 - Open **圣诞邮局 → 进入邮局大厅** for the sorting room, or **冬夜集市 → 进入面包房** for the bakery. Both interiors are generated locally on first entry. Drag to orbit, zoom to inspect the counter and press **返回** to restore your previous view.
 - **摊街漫游** offers six stops along the market. **减少动态效果** freezes the pedestrians and oven flicker and skips camera flights.
 - Click a gift to lift its lid and read a greeting. Click the star to send a wave of light down the tree.
@@ -45,7 +46,11 @@ pnpm preview    # serve the production build
 
 | Input | Result |
 | --- | --- |
-| Drag / scroll | Orbit / zoom (hands over from the cinematic on first drag) |
+| Drag / scroll or pinch | Look around in place / move along the viewing direction outdoors. Orbit / zoom indoors. |
+| WASD or arrow keys | Move relative to the current heading. Hold Shift to move faster. |
+| Q / E | Descend / ascend |
+| 步行 / 回到广场 | Drop to street level near the current location / reset the camera |
+| Touch | Use the left stick to move, drag the scene to look, and hold the right arrows for altitude. Tap 步行 to leave a viewpoint card. |
 | `Esc` | Close a menu or greeting, or return from a viewpoint |
 | `Space` | Pause / resume |
 | `M` | Toggle the soundscape (starts muted, unlocks on your gesture) |
@@ -65,7 +70,7 @@ Place query flags before the hash, e.g. `?stats=1&webgl=1#/scenes/snowy-christma
 | `?nopost=1` | Disable post-processing on any backend |
 | `?noice=1` | Replace the reflective pond with a plain ice material |
 
-Pause live playback before using the QA API. `await __STAGE__.setTime(5)` resets interactions and seeks the opening. `window.__STAGE__` exposes deterministic stepping for throttled embedded browsers and QA: `await __STAGE__.step(dt)` advances simulation time and renders one frame. Some in-app browsers freeze `requestAnimationFrame`; use stepping there instead of judging the live playback.
+Read the current camera position and orientation with `__STAGE__.viewpoint()`. Pause live playback before stepping manually. `await __STAGE__.setTime(5)` resets interactions and seeks the opening. `window.__STAGE__` exposes deterministic stepping for throttled embedded browsers and QA: `await __STAGE__.step(dt)` advances simulation time and renders one frame. Some in-app browsers freeze `requestAnimationFrame`; use stepping there instead of judging the live playback.
 
 ## Project structure
 
@@ -85,6 +90,7 @@ src/
     ├── village.ts       # Building batches, market, pier and path coordinates
     ├── crowd.ts         # Animated pedestrians
     ├── interiors.ts     # Post office and bakery
+    ├── navigation.ts    # Outdoor free camera, touch and keyboard controls, building clearance
     ├── interactions.ts  # Raycasting, camera flights and gift/star responses
     ├── geometry.ts      # Tree, cabin, lanterns, forest, terrain, mountains
     ├── textures.ts      # Seeded canvas textures (wood, windows, soft dots)

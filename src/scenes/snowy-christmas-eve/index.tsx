@@ -1,6 +1,6 @@
 import { Link, useLocation } from 'react-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { House, ChevronRight, Camera, Compass, Settings2, X, ArrowLeft, Star, Gift, SkipForward } from 'lucide-react';
+import { Footprints, ArrowUp, ArrowDown, LocateFixed, House, ChevronRight, Camera, Compass, Settings2, X, ArrowLeft, Star, Gift, SkipForward } from 'lucide-react';
 import { views, type Action, type Place } from './interactions';
 import ThreeWebGPUViewport, {
   type ViewportContext,
@@ -15,6 +15,7 @@ export default function SnowyChristmasEveScene() {
   const returning = useRef(Boolean(navigation?.fromParlour));
   const soundRef = useRef<SoundscapeController | null>(null);
   const handleRef = useRef<SnowyEveHandle | null>(null);
+  const [hint, setHint] = useState(true);
   const [stop, setStop] = useState(0);
   const [panel, setPanel] = useState<Place | 'gift' | null>(null);
   const [menu, setMenu] = useState<'views' | 'settings' | null>(null);
@@ -79,9 +80,31 @@ export default function SnowyChristmasEveScene() {
     return () => window.removeEventListener('keydown', escape);
   }, [menu]);
 
+  const indoor = panel === 'hall' || panel === 'bakery';
+  const showStick = runtime.ready && runtime.hudVisible && !runtime.paused && !indoor && !menu;
+  useEffect(() => {
+    if (!showStick) handleRef.current?.stopMoving();
+  }, [showStick]);
+  useEffect(() => {
+    if (!runtime.cinematicEnded || !hint) return;
+    const timeout = window.setTimeout(() => setHint(false), 8500);
+    return () => window.clearTimeout(timeout);
+  }, [runtime.cinematicEnded, hint]);
+
   function act(action: Action) {
+    setHint(false);
     setMenu(null);
     handleRef.current?.act(action);
+  }
+  function steer(e: React.PointerEvent<HTMLDivElement>) {
+    const el = e.currentTarget;
+    const rect = el.getBoundingClientRect();
+    const x = e.clientX - rect.left - rect.width / 2;
+    const y = e.clientY - rect.top - rect.height / 2;
+    const radius = Math.max(30, Math.hypot(x, y));
+    el.style.setProperty('--stick-x', (30 * x / radius) + 'px');
+    el.style.setProperty('--stick-y', (30 * y / radius) + 'px');
+    handleRef.current?.steer(x / radius, -y / radius);
   }
   function capture() {
     handleRef.current?.capture(blob => {
@@ -103,8 +126,37 @@ export default function SnowyChristmasEveScene() {
       onReady={runtime.setReady}
       onError={runtime.reportError}
     />
+    {showStick && !panel && runtime.cinematicEnded && (
+      <div className="roam-controls">
+        <div className="roam-stick hud-panel" role="group" aria-label="移动摇杆"
+          onPointerDown={e => {
+            e.currentTarget.setPointerCapture(e.pointerId);
+            steer(e);
+          }}
+          onPointerMove={e => { if (e.currentTarget.hasPointerCapture(e.pointerId)) steer(e); }}
+          onLostPointerCapture={e => {
+            e.currentTarget.style.removeProperty('--stick-x');
+            e.currentTarget.style.removeProperty('--stick-y');
+            handleRef.current?.steer(0, 0);
+          }}>
+          <span />
+        </div>
+        <div className="roam-lift hud-panel">
+          {[1, -1].map(sign => <button key={sign} className="hud-button" aria-label={sign > 0 ? '升高' : '降低'}
+            onPointerDown={e => {
+              e.currentTarget.setPointerCapture(e.pointerId);
+              handleRef.current?.steer(0, 0, sign);
+            }}
+            onLostPointerCapture={() => handleRef.current?.steer(0, 0, 0)}>
+            {sign > 0 ? <ArrowUp /> : <ArrowDown />}
+          </button>)}
+        </div>
+      </div>
+    )}
     {runtime.ready && runtime.hudVisible && (
       <div className="winter-tools">
+        {hint && runtime.cinematicEnded && !menu && !panel && !notice &&
+          <div className="roam-hint hud-panel">WASD 移动 · 拖动转头 · Q 降 E 升 · Shift 加速</div>}
         {notice && <div role="status" className="hud-panel winter-note">{notice}</div>}
         {menu ? (
           <section className="hud-panel winter-card">
@@ -124,7 +176,7 @@ export default function SnowyChristmasEveScene() {
                 onChange={e => setEconomy(e.target.checked)} />轻量画质 · 减少雪花，关闭辉光与反射</label>
               <label className="flex items-center gap-2 py-3"><input type="checkbox" checked={reduced}
                 onChange={e => setReduced(e.target.checked)} />减少动态效果，跳过开场</label>
-              <p>拖动环视，滚轮或双指缩放。点星星、礼物、木屋或邮局探索。按 H 隐藏界面，按 R 重播。</p>
+              <p>室外拖动转头，滚轮或双指开合前后移动。WASD 或方向键移动，Shift 加速，Q 降 E 升。触屏用左侧摇杆移动、右侧箭头升降。「步行」落到街面，定位键回广场。室内拖动环视、缩放。按 H 隐藏界面，按 R 重播。</p>
             </>}
           </section>
         ) : panel && (
@@ -147,9 +199,13 @@ export default function SnowyChristmasEveScene() {
           </section>
         )}
         <div className="town-dock hud-panel flex items-center">
-          <Link className="room-link" to="/parlour" title="松影平安夜 · xuxufei12"><House />壁炉小屋<ChevronRight /></Link>
+          <Link className="room-link" to="/parlour" aria-label="壁炉小屋" title="松影平安夜 · xuxufei12"><House /><span>壁炉小屋</span><ChevronRight /></Link>
           {!runtime.cinematicEnded &&
             <button className="hud-button" disabled={runtime.paused} aria-label="跳过" onClick={() => act('skip')}><SkipForward /><span>跳过</span></button>}
+          {!indoor && runtime.cinematicEnded && <>
+            <button className="hud-button roam-walk" disabled={runtime.paused} onClick={() => act('walk')} title="落到街面，沿当前方向步行"><Footprints />步行</button>
+            <button className="hud-button" disabled={runtime.paused} aria-label="回到广场" title="回到广场" onClick={() => act('skip')}><LocateFixed /></button>
+          </>}
           <button className="hud-button" aria-expanded={menu === 'views'} onClick={() => setMenu(menu === 'views' ? null : 'views')}>
             <Compass />探索
           </button>

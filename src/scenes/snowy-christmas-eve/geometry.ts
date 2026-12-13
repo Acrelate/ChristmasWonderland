@@ -1,5 +1,5 @@
 import {
-  CatmullRomCurve3,
+  CatmullRomCurve3, BufferGeometry, DoubleSide, Float32BufferAttribute,
   Color,
   ConeGeometry,
   CylinderGeometry,
@@ -21,9 +21,9 @@ import {
   Vector3,
 } from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { lanes } from './village';
+import { lanes, trailLights } from './village';
 import { vec2, color, mix, mx_noise_float, positionWorld } from 'three/tsl';
-import { mulberry32 } from './textures';
+import { makeFirSpray, mulberry32 } from './textures';
 
 let rng = mulberry32(20261225);
 const rand = (a: number, b: number) => a + rng() * (b - a);
@@ -90,7 +90,18 @@ function snowMaterial() {
   const joint = col.fract().sub(0.5).abs().max(row.fract().sub(0.5).abs()).smoothstep(0.44, 0.5);
   const border = p.length().sub(10).abs().sub(4.25).abs().smoothstep(0.12, 0.17).oneMinus();
   const stone = compact.mul(joint.mul(-0.29).add(0.87)).mul(border.mul(-0.48).add(1));
-  material.colorNode = mix(base.add(glint), stone, path.mul(drift.smoothstep(0.57, 0.88).oneMinus()));
+  const paving = mix(base.add(glint), stone, path.mul(drift.smoothstep(0.57, 0.88).oneMinus()));
+  // Packed snow and a staggered line of footprints beyond the north street.
+  const foot = p.y.mul(1.55);
+  const x = p.x.sub(foot.floor().mod(2).add(2).mod(2).sub(0.5).mul(0.21)).add(p.y.mul(0.47).sin().mul(0.49));
+  const boot = vec2(x.mul(12), foot.fract().sub(0.5).mul(4.6)).length().smoothstep(0.58, 1).oneMinus();
+  const trail = base.mul(path.mul(-0.16).add(1)).mul(boot.mul(path).mul(-0.36).add(1));
+  material.colorNode = mix(trail, paving, p.y.smoothstep(-34, -32));
+  let pools = p.sub(vec2(...trailLights[0])).length().mul(-1.43).exp();
+  for (const light of trailLights.slice(1)) {
+    pools = pools.add(p.sub(vec2(...light)).length().mul(-1.43).exp());
+  }
+  material.emissiveNode = color('#ffb05c').mul(pools).mul(1.55);
   return material;
 }
 
@@ -356,7 +367,7 @@ export function buildCabin(woodMap: Texture, windowMap: Texture) {
 
   // Two glowing windows and a door on the front wall.
   const windowMaterial = new MeshBasicNodeMaterial({ map: windowMap });
-  windowMaterial.color = new Color(1.35, 1.35, 1.35);
+  windowMaterial.color = new Color(1.03, 0.87, 0.65);
   for (const x of [-1.15, 1.15]) {
     const frame = new Mesh(new BoxGeometry(0.95, 1.05, 0.07), darkWood);
     frame.position.set(x, 1.5, 1.72);
@@ -373,8 +384,8 @@ export function buildCabin(woodMap: Texture, windowMap: Texture) {
       group.add(shutter);
     }
   }
-  const door = new Mesh(new BoxGeometry(0.82, 1.55, 0.08), darkWood);
-  door.position.set(0, 0.78, 1.72);
+  const door = new Mesh(new BoxGeometry(0.89, 1.95, 0.08), darkWood);
+  door.position.set(0, 0.975, 1.72);
   group.add(door);
   const knob = new Mesh(new SphereGeometry(0.04, 8, 6), new MeshStandardNodeMaterial({ color: new Color('#d8b27c'), metalness: 0.8, roughness: 0.3 }));
   knob.position.set(0.26, 0.85, 1.78);
@@ -388,7 +399,7 @@ export function buildCabin(woodMap: Texture, windowMap: Texture) {
   step.position.set(0, 0.04, 1.98);
   group.add(step);
 
-  const porchLight = new PointLight('#ffb46a', 18, 11, 2);
+  const porchLight = new PointLight('#ffb46a', 7, 6, 2);
   porchLight.position.set(0, 2.0, 2.3);
   group.add(porchLight);
 
@@ -458,65 +469,174 @@ export function buildGift(size: number, tint: string) {
   return { group, hinge };
 }
 
-/* ————— Distant forest (instanced) ————— */
+/* ————— Forest edge, snow-laden spruce and alpine ridges ————— */
+
+// Build one reusable crown per distance band. Each bough has a dark underside,
+// a raised spine and a broken upper snow shelf. Vertex colours keep the tree
+// in one draw, including the exposed bark.
+function spruceGeometry(detail: number) {
+  const random = mulberry32(797 + detail);
+  const positions: number[] = [], colors: number[] = [], needles: number[] = [], uvs: number[] = [];
+  const c = new Color();
+  function tri(a: Vector3, b: Vector3, d: Vector3, hex: string, brightness: number) {
+    positions.push(a.x, a.y, a.z, b.x, b.y, b.z, d.x, d.y, d.z);
+    c.set(hex).multiplyScalar(brightness);
+    for (let i = 0; i < 3; i++) colors.push(c.r, c.g, c.b);
+  }
+  const radial = (a: number, r: number, y: number) => new Vector3(Math.sin(a) * r, y, Math.cos(a) * r);
+  for (let i = 0; i < 7; i++) {
+    const a = i * Math.PI * 2 / 7, b = a + Math.PI * 2 / 7;
+    tri(radial(a, 0.21, -0.3), radial(b, 0.21, -0.3), radial(0, 0, 9.8), '#533a2a', 0.9);
+  }
+  const layers = [7, 9, 14][detail];
+  for (let i = 0; i < layers; i++) {
+    const t = i / layers, y = 1.25 + t * 8.7;
+    const arms = [6, 8, 11][detail] - Math.floor(t * 3);
+    const radius = (2.12 - 1.86 * t) * (0.93 + random() * 0.18);
+    const start = i * 2.4;
+    for (let j = 0; j < arms; j++) {
+      const a = start + j * 2 * Math.PI / arms;
+      const r = radius * (0.78 + random() * 0.35);
+      const h = y + random() * 0.46;
+      const drop = (0.08 + random() * 0.32) * r;
+      const reach = 3.55 / arms;
+      const point = (u: number, lateral: number, up: number) =>
+        radial(a, r * u, h - drop * u + up).add(radial(a + Math.PI / 2, lateral * r * reach, 0));
+      const top = point(0, 0, Math.min(10.2 - h, 11 / layers + 0.53));
+      const tip = point(1, 0, 0.02);
+      const mid = point(0.61, 0, 0.32);
+      const light = 0.6 + random() * 0.45;
+      const snow = random() > (detail === 0 ? 0.3 : 0.19);
+      for (const side of [-1, 1]) {
+        const edge = point(0.7, side * 0.91, -0.09);
+        const shoulder = point(0.65, side * 0.54, 0.18);
+        if (!detail) {
+          tri(top, tip, edge, '#18393e', light);
+          if (snow) tri(shoulder, point(1.02, 0, 0.06), point(0.7, side * 0.86, 0.02), '#97b4c5', light);
+          continue;
+        }
+        tri(top, edge, tip, '#103434', light);
+        tri(top, shoulder, mid, snow ? '#d0e2f5' : '#225349', light);
+        tri(mid, shoulder, point(0.96, 0, 0.1), snow ? '#e7f3ff' : '#214239', light);
+        if (snow) {
+          // Overhanging snow is also visible when looking up from the path.
+          const lip = point(1.04, side * 0.12, -0.01);
+          const flank = point(0.8, side * 0.76, 0.015);
+          const rim = point(0.92, side * 0.48, -0.025 - random() * 0.14);
+          tri(shoulder, flank, lip, '#d2e7f9', light);
+          tri(flank, rim, lip, '#adc6dc', light);
+          tri(shoulder, mid, lip, '#e1f2ff', light);
+        }
+        if (detail === 2) {
+          const left = point(0.29, side * 0.04, 0.44);
+          const right = point(0.43, side * 0.94, 0.28);
+          const outer = point(1.13, side * 0.83, -0.31 * r);
+          const inner = point(1.04, -side * 0.09, -0.23 * r);
+          for (const p of [left, right, outer, left, outer, inner]) needles.push(p.x, p.y, p.z);
+          uvs.push(0, 1, 1, 1, 1, 0, 0, 1, 1, 0, 0, 0);
+        }
+      }
+    }
+  }
+  const geo = new BufferGeometry();
+  geo.setAttribute('position', new Float32BufferAttribute(positions, 3));
+  geo.setAttribute('color', new Float32BufferAttribute(colors, 3));
+  geo.computeVertexNormals();
+  const fronds = new BufferGeometry();
+  if (detail === 2) {
+    fronds.setAttribute('position', new Float32BufferAttribute(needles, 3));
+    fronds.setAttribute('uv', new Float32BufferAttribute(uvs, 2));
+    fronds.computeVertexNormals();
+  }
+  return { geo, fronds };
+}
 
 export function buildForest() {
   const group = new Group();
-  const greenGeo = mergeGeometries([
-    new ConeGeometry(1.2, 2.2, 8).translate(0, 1.5, 0),
-    new ConeGeometry(0.9, 1.9, 8).translate(0, 2.9, 0),
-    new ConeGeometry(0.6, 1.6, 8).translate(0, 4.0, 0),
-  ]);
-  const snowGeo = mergeGeometries([
-    new ConeGeometry(1.08, 2, 12).translate(0, 1.72, 0),
-    new ConeGeometry(0.78, 1.7, 12).translate(0, 3.13, 0),
-    new ConeGeometry(0.54, 1.5, 12).translate(0, 4.19, 0),
-  ]);
-  const count = 355;
-  const pines = new InstancedMesh(greenGeo, new MeshStandardNodeMaterial({ color: new Color('#122c22'), roughness: 0.95 }), count);
-  const caps = new InstancedMesh(snowGeo, new MeshStandardNodeMaterial({ color: new Color('#cfdceb'), roughness: 0.95 }), count);
+  const random = mulberry32(752);
+  const material = new MeshStandardNodeMaterial({ vertexColors: true, side: DoubleSide, roughness: 0.98, emissive: '#07131b' });
   const dummy = new Object3D();
-  let placed = 0;
-  while (placed < count) {
-    const angle = rand(0, Math.PI * 2);
-    const radius = rand(40, 69);
-    const x = Math.cos(angle) * radius;
-    const z = Math.sin(angle) * radius;
-    if (z > 10 && Math.abs(x) < 7) continue; // keep the approach path clear
-    if (z < 0 && Math.abs(x - z * 0.15) < 4) continue;
-    dummy.position.set(x, heightAt(x, z) - 0.05, z);
-    dummy.rotation.set(0, rand(0, Math.PI * 2), 0);
-    dummy.scale.setScalar(rand(0.6, 1.65));
-    dummy.updateMatrix();
-    pines.setMatrixAt(placed, dummy.matrix);
-    caps.setMatrixAt(placed, dummy.matrix);
-    placed++;
+  const bands: [number, number][][] = [[], [], []];
+  // Near trees occupy gaps beside the houses, around the water and along the path.
+  bands[2].push([-14.9, -13], [-8.35, -15.7], [-2.5, -19], [2.15, -16.5], [22, -7], [26, -9],
+    [30, -5], [31, 10], [26, 13], [20, 11.5], [-15, 15], [14, 18], [-26, 16]);
+  for (let i = 0; i < 11; i++) {
+    for (const side of [-1, 1]) bands[2].push([side * (3.75 + random() * 3.4), -36 - i * 3.66 + random()]);
   }
-  pines.instanceMatrix.needsUpdate = true;
-  caps.instanceMatrix.needsUpdate = true;
-  group.add(pines, caps);
-  return group;
+  for (let i = 0; i < 580; i++) {
+    const a = random() * Math.PI * 2, r = 39 + random() * 38;
+    const x = Math.sin(a) * r, z = Math.cos(a) * r;
+    if ((z > 0 && Math.abs(x) < 10) || (z < -32 && Math.abs(x) < 8) ||
+        (Math.abs(z) < 35 && Math.abs(x) < 37)) continue;
+    const nearTrail = z < -34 && z > -64 && Math.abs(x) < 15;
+    bands[nearTrail ? 2 : r < 51 ? 1 : 0].push([x, z]);
+  }
+  for (let i = 0; i < 24; i++) {
+    bands[i < 8 ? 2 : 1].push([(random() - 0.5) * 23, -64 - random() * 12]);
+  }
+  const spray = new MeshStandardNodeMaterial({ map: makeFirSpray(), alphaTest: 0.32, side: DoubleSide, roughness: 1 });
+  const fine = new Group();
+  group.add(fine);
+  bands.forEach((points, detail) => {
+    const { geo, fronds } = spruceGeometry(detail);
+    // Bounding spheres of whole rings contain the camera. Partition them into
+    // sectors so the renderer can reject the forest behind the viewer.
+    const sectors: typeof points[] = Array.from({ length: 8 }, () => []);
+    for (const p of points) {
+      const sector = Math.floor(Math.atan2(p[0], p[1]) * 4 / Math.PI + 8) % 8;
+      sectors[sector].push(p);
+    }
+    for (const sector of sectors) {
+      if (!sector.length) continue;
+      const trees = new InstancedMesh(geo, material, sector.length);
+      const tips = detail === 2 ? new InstancedMesh(fronds, spray, sector.length) : null;
+      sector.forEach(([x, z], index) => {
+        const s = detail === 2 && z > -35 ? 0.4 + random() * 0.28 : 0.55 + random() * 0.92;
+        const width = s * (0.71 + random() * 0.43);
+        dummy.position.set(x, heightAt(x, z) - 0.08, z);
+        dummy.rotation.set((random() - 0.5) * 0.09, random() * 6.28, (random() - 0.5) * 0.08);
+        dummy.scale.set(width, s, width);
+        dummy.updateMatrix();
+        trees.setMatrixAt(index, dummy.matrix);
+        tips?.setMatrixAt(index, dummy.matrix);
+        trees.setColorAt(index, new Color().setScalar(0.78 + random() * 0.34));
+      });
+      trees.castShadow = trees.receiveShadow = detail === 2;
+      group.add(trees);
+      if (tips) fine.add(tips);
+    }
+  });
+  return { group, fine };
 }
 
 export function buildMountains() {
   const group = new Group();
-  const rock = new MeshStandardNodeMaterial({ color: new Color('#131f30'), roughness: 1 });
-  const snow = new MeshStandardNodeMaterial({ color: new Color('#7e93ab'), roughness: 1 });
-  for (let i = 0; i < 6; i++) {
-    const angle = Math.PI * (0.65 + i * 0.28);
-    const radius = rand(120, 165);
-    const height = rand(24, 42);
-    const r = rand(28, 44);
-    const x = Math.cos(angle) * radius;
-    const z = Math.sin(angle) * radius;
-    const peak = new Mesh(new ConeGeometry(r, height, 5), rock);
-    peak.position.set(x, height / 2 - 4, z);
-    peak.rotation.y = rand(0, Math.PI);
-    group.add(peak);
-    const cap = new Mesh(new ConeGeometry(r * 0.32, height * 0.32, 5), snow);
-    cap.position.set(x, height * 0.84 - 4, z);
-    cap.rotation.y = peak.rotation.y;
-    group.add(cap);
+  for (let layer = 0; layer < 2; layer++) {
+    const segments = 448, rows = 10;
+    const geo = new PlaneGeometry(1, 1, segments, rows);
+    const pos = geo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const a = (i % (segments + 1)) / segments * Math.PI * 2;
+      const t = Math.floor(i / (segments + 1)) / rows;
+      const u = Math.cos(a), v = Math.sin(a);
+      const noise = (f: number, drift: number) => valueNoise(50 + u * f + layer * 38, 50 + v * f + drift);
+      const ridge = 3 + layer * 6 + 9 * noise(5, 0) + 6 * noise(17, 0) + 4 * noise(48, 0);
+      const radius = 63 + layer * 16 + (1 - t) * 43 + 8 * noise(9, t);
+      const height = (1 - t) * ridge + (noise(32, 3 * t) - 0.5) * 5 - t * 6;
+      pos.setXYZ(i, u * radius, height, v * radius);
+    }
+    const faces = geo.toNonIndexed();
+    geo.dispose();
+    faces.computeVertexNormals();
+    const tint = new Color(), ice = new Color('#a9ccee'), rgb = [];
+    for (let i = 0; i < faces.attributes.position.count; i++) {
+      const slope = Math.abs(faces.attributes.normal.getY(i));
+      const snow = smooth(0.42, 0.84, slope) * smooth(4, 17, faces.attributes.position.getY(i));
+      tint.set('#152643').lerp(ice, snow * 0.53);
+      rgb.push(tint.r, tint.g, tint.b);
+    }
+    faces.setAttribute('color', new Float32BufferAttribute(rgb, 3));
+    group.add(new Mesh(faces, new MeshBasicNodeMaterial({ side: DoubleSide, vertexColors: true })));
   }
   return group;
 }
@@ -527,6 +647,7 @@ export function buildPath() {
   const snow = new MeshStandardNodeMaterial({ color: '#dae6f4', roughness: 1 });
   const drifts = [];
   for (let i = 0; i < 112; i++) {
+    if (i >= 67 && i <= 69) continue;
     const a = i * Math.PI / 56;
     if (Math.abs(Math.cos(a)) > 0.94 || Math.abs(Math.cos(a) - 0.31) < 0.18 || (Math.sin(a) < 0 && Math.abs(Math.cos(a)) < 0.17) || Math.abs(Math.cos(a) + 0.48) < 0.24) continue;
     const x = 15.6 * Math.sin(a), z = 15.6 * Math.cos(a);

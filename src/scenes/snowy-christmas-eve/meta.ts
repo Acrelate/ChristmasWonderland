@@ -10,6 +10,6 @@ export const meta: SceneMeta = {
   poster: '/previews/snowy-christmas-eve.png',
   backgroundColor: '#0a1622',
   tags: ['Nature', 'Weather', 'Particles', 'Lights'],
-  hint: 'Drag to orbit · Scroll to zoom · M for sound · R to replay',
+  hint: 'WASD to move · Drag to look · M for sound · R to replay',
   createdAt: '2026-12-10',
 };

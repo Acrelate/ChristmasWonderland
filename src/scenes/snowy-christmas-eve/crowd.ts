@@ -22,7 +22,7 @@ export function buildCrowd(soft: Texture) {
   }
   const shadow = batch(new PlaneGeometry().rotateX(-Math.PI / 2),
     new MeshBasicNodeMaterial({ map: soft, transparent: true, opacity: 0.79, depthWrite: false }));
-  const round = batch(new SphereGeometry(0.5, 12, 8));
+  const round = batch(new SphereGeometry(0.5, 9, 6));
   const box = batch(new BoxGeometry());
   const flare = batch(new CylinderGeometry(0.39, 0.53, 1, 12));
   let init = true;

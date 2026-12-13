@@ -1,3 +1,4 @@
+import { navigation } from './navigation';
 import { Group, Mesh, MeshBasicNodeMaterial, Raycaster, SphereGeometry, Vector2, Vector3, type Object3D, type PerspectiveCamera } from 'three/webgpu';
 import type { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { ViewportContext } from '@/engine/three/ThreeWebGPUViewport';
@@ -7,7 +8,9 @@ import type { buildVillage } from './village';
 export const views = {
   plaza: ['中央广场', '沿双环石道散步，树下藏着七份礼物。', [0, 9, 27], [0, 4, 0]],
   skyline: ['小镇全景', '西边是灯火集市，北面是邮政钟楼，冰湖在东边。', [4, 43, 54], [0, 0, -3]],
-  cabin: ['灯火木屋', '炉火还旺，门前的雪刚刚扫过。愿你回家的路上，总有一盏灯。', [-7, 2.8, -7], [-11, 1.7, -14]],
+  aurora: ['北境极光', '从南坡看向钟楼，极光正在北方的山脊上方展开。', [0, 14.9, 42], [0, 14.7, -4]],
+  grove: ['林间雪径', '沿着北边的杉林，看枝头的积雪和远山。', [0, 2.75, -35], [0, 4.45, -49]],
+  cabin: ['灯火木屋', '炉火还旺，门前的雪刚刚扫过。愿你回家的路上，总有一盏灯。', [-6.45, 2.5, -6.4], [-11, 2.12, -14]],
   post: ['圣诞邮局', '钟楼下的红邮筒还在等今晚最后一封信。', [7, 6.8, 5.8], [12, 7.4, -23]],
   market: ['冬夜集市', '沿灯串走进市集，看看两边的松树、糖果和手作彩球。', [-21, 2.7, 21], [-21, 1.45, 1]],
   stalls: ['摊街漫游', '在摊位之间停一停，拖动环顾四周。', [-21, 1.72, 9], [-21, 1.53, 2]],
@@ -16,7 +19,7 @@ export const views = {
   lake: ['冰湖栈桥', '沿木桥走到灯光尽头，看雪落在冰面上。', [11, 4.2, 1], [20, 0.95, 3]],
 } as const;
 export type Place = keyof typeof views;
-export type Action = Place | 'forward' | 'reverse' | 'gift' | 'star' | 'back' | 'skip';
+export type Action = Place | 'walk' | 'forward' | 'reverse' | 'gift' | 'star' | 'back' | 'skip';
 export interface Hooks {
   onStop: (stop: number) => void;
   onCinematicEnd: () => void;
@@ -31,7 +34,8 @@ export function interactions(ctx: ViewportContext, camera: PerspectiveCamera, co
   tree: ReturnType<typeof buildChristmasTree>, gifts: ReturnType<typeof buildGift>[],
   cabin: ReturnType<typeof buildCabin>, village: ReturnType<typeof buildVillage>, pond: Group, shop: Group,
   room: (place?: 'hall' | 'bakery') => void, hooks: Hooks, finish: () => void, playing: () => boolean) {
-  const snapshot = () => ({ pos: camera.position.clone(), target: controls.target.clone() });
+  let roaming = false;
+  const snapshot = () => ({ roaming, pos: camera.position.clone(), target: controls.target.clone() });
   type Pose = ReturnType<typeof snapshot>;
   let saved: Pose | undefined;
   let flight: { from: Pose; to: Pose; time: number; walking?: boolean } | undefined;
@@ -51,7 +55,7 @@ export function interactions(ctx: ViewportContext, camera: PerspectiveCamera, co
     burst = hooks.reduced() ? 0 : 1;
     hooks.chime();
   }
-  const cabinBright = cabin.windowMaterial.color.clone().multiplyScalar(3);
+  const cabinBright = cabin.windowMaterial.color.clone().multiplyScalar(1.35);
   const postBright = village.postWindow.color.clone().multiplyScalar(1.25);
   const cabinColor = cabin.windowMaterial.color.clone();
   const postColor = village.postWindow.color.clone();
@@ -69,10 +73,22 @@ export function interactions(ctx: ViewportContext, camera: PerspectiveCamera, co
     controls.target.copy(pose.target);
     camera.lookAt(controls.target);
     selected = place;
-    controls.enabled = true;
+    controls.enabled = false;
     hooks.onPanel(place ?? null);
   }
+  const free = navigation(ctx, camera, controls.target, village.sites,
+    () => !doorstep && !hooks.paused(), (widen = true) => {
+      interrupt();
+      if (widen) roaming = true;
+      if (selected || gift || saved) {
+        closeGift();
+        saved = selected = undefined;
+        hooks.onPanel(null);
+      }
+    });
   function reset() {
+    free.reset();
+    roaming = false;
     exitRoom();
     closeGift();
     selected = saved = flight = undefined;
@@ -87,12 +103,22 @@ export function interactions(ctx: ViewportContext, camera: PerspectiveCamera, co
   function act(action: Action, box = gifts[0]) {
     if (hooks.paused() && action !== 'back') return;
     finish();
+    free.reset();
+    if (action === 'walk') {
+      exitRoom();
+      if (flight) {
+        camera.position.copy(flight.to.pos);
+        camera.lookAt(flight.to.target);
+      }
+      free.walk();
+      return;
+    }
     if (action === 'skip') {
       reset();
       camera.position.set(...views.plaza[2]);
       controls.target.set(...views.plaza[3]);
       camera.lookAt(controls.target);
-      controls.enabled = true;
+      controls.enabled = false;
       return;
     }
     if (action === 'hall' || action === 'bakery') {
@@ -144,7 +170,7 @@ export function interactions(ctx: ViewportContext, camera: PerspectiveCamera, co
       controls.enabled = false;
       flight = {
         from: snapshot(), time: 0, walking: true,
-        to: { pos: new Vector3(-21, 1.72, z), target: new Vector3(-21, 1.53, z - 7) },
+        to: { roaming: false, pos: new Vector3(-21, 1.72, z), target: new Vector3(-21, 1.53, z - 7) },
       };
       return;
     }
@@ -153,14 +179,16 @@ export function interactions(ctx: ViewportContext, camera: PerspectiveCamera, co
       if (!saved) return;
       to = saved;
       saved = selected = undefined;
+      roaming = to.roaming;
     } else {
       if (selected === action) { hooks.onPanel(selected); return; }
       saved ??= snapshot();
+      roaming = false;
       stop = 0;
       hooks.onStop(stop);
       selected = action;
       const [, , pos, target] = views[action];
-      to = { pos: new Vector3(...pos), target: new Vector3(...target) };
+      to = { roaming: false, pos: new Vector3(...pos), target: new Vector3(...target) };
       hooks.chime();
     }
     hooks.onPanel(selected ?? null);
@@ -176,7 +204,7 @@ export function interactions(ctx: ViewportContext, camera: PerspectiveCamera, co
     if (hooks.paused()) return;
     finish();
     flight = undefined;
-    controls.enabled = true;
+    controls.enabled = !!doorstep;
   }
   function down(event: PointerEvent) {
     if (hooks.paused()) return;
@@ -192,7 +220,7 @@ export function interactions(ctx: ViewportContext, camera: PerspectiveCamera, co
     move(event);
     const start = tap;
     tap = undefined;
-    if (doorstep || event.type !== 'pointerup' || !start || event.timeStamp - start.timeStamp > 550) return;
+    if (doorstep || hooks.paused() || event.type !== 'pointerup' || !start || event.timeStamp - start.timeStamp > 550) return;
     const rect = ctx.canvas.getBoundingClientRect();
     ray.setFromCamera(new Vector2((event.clientX - rect.left) / rect.width * 2 - 1,
       1 - (event.clientY - rect.top) / rect.height * 2), camera);
@@ -213,13 +241,12 @@ export function interactions(ctx: ViewportContext, camera: PerspectiveCamera, co
   canvas.addEventListener('pointermove', move);
   canvas.addEventListener('pointerup', up);
   canvas.addEventListener('pointercancel', up);
-  canvas.addEventListener('wheel', interrupt, true);
+
   ctx.bag.onDispose(() => {
     canvas.removeEventListener('pointerdown', down, true);
     canvas.removeEventListener('pointermove', move);
     canvas.removeEventListener('pointerup', up);
     canvas.removeEventListener('pointercancel', up);
-    canvas.removeEventListener('wheel', interrupt, true);
   });
 
   function update(dt: number) {
@@ -227,16 +254,19 @@ export function interactions(ctx: ViewportContext, camera: PerspectiveCamera, co
       const { from, to } = flight;
       flight.time = hooks.reduced() ? 1 : Math.min(1, flight.time + dt / (flight.walking ? 1.25 : 2.2));
       const t = (1 - Math.cos(Math.PI * flight.time)) / 2;
-      camera.position.lerpVectors(from.pos, to.pos, t);
+      const overRidge = Math.min(from.pos.z, to.pos.z) <= -34;
+      const travel = overRidge ? t * t * (3 - 2 * t) : t;
+      camera.position.lerpVectors(from.pos, to.pos, travel);
       // Rise over the tree and rooftops before descending into the next lane.
-      if (!flight.walking) camera.position.y += Math.sin(Math.PI * t) * Math.min(16, from.pos.distanceTo(to.pos) * 0.58);
-      controls.target.lerpVectors(from.target, to.target, t);
-      camera.lookAt(controls.target);
-      if (flight.time === 1) {
-        flight = undefined;
-        controls.enabled = true;
+      if (!flight.walking) {
+        const arc = Math.max(0, Math.sin(Math.PI * t));
+        camera.position.y += overRidge ? 25 * Math.sqrt(arc) : arc * Math.min(16, from.pos.distanceTo(to.pos) * 0.58);
       }
-    } else if (controls.enabled) controls.update();
+      controls.target.lerpVectors(from.target, to.target, travel);
+      camera.lookAt(controls.target);
+      if (flight.time === 1) flight = undefined;
+    } else if (doorstep) controls.update();
+    else free.update(dt);
     if (gift) gift.hinge.rotation.x = hooks.reduced() ? -1.8 : Math.max(-1.8, gift.hinge.rotation.x - dt * 4);
     const gain = 1 - Math.exp(-dt * 5);
     cabin.windowMaterial.color.lerp(selected === 'cabin' ? cabinBright : cabinColor, gain);
@@ -254,5 +284,5 @@ export function interactions(ctx: ViewportContext, camera: PerspectiveCamera, co
       spark.scale.setScalar(burst);
     });
   }
-  return { act, update, reset, sparks };
+  return { act, update, reset, sparks, isRoaming: () => roaming, steer: free.steer, stopMoving: free.reset };
 }

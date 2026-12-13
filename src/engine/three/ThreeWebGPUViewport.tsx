@@ -182,6 +182,7 @@ export default function ThreeWebGPUViewport({
         };
         // Deterministic stepping for QA/recording and throttled embedded browsers.
         const stage = {
+          viewpoint: () => ({ position: controller.camera.position.toArray(), rotation: controller.camera.quaternion.toArray() }),
           step: (dt = 1 / 60) => draw(dt),
           setTime: (time: number) => draw(0, time, true),
           backend: (isWebGPU ? 'webgpu' : 'webgl2') as RenderBackend,

@@ -131,3 +131,35 @@ export function makeBrick() {
   map.wrapS = map.wrapT = RepeatWrapping;
   return map;
 }
+
+// One cutout per spray. Side twigs and needles use a fixed seed so close-up
+// silhouettes remain stable as the camera moves.
+export function makeFirSpray() {
+  const random = mulberry32(308);
+  return canvasTexture(256, c => {
+    c.lineCap = 'round';
+    function line(x: number, y: number, u: number, v: number, width: number, tint: string) {
+      c.strokeStyle = tint;
+      c.lineWidth = width;
+      c.beginPath();
+      c.moveTo(x, y);
+      c.lineTo(u, v);
+      c.stroke();
+    }
+    line(128, 0, 128, 244, 6, '#244336');
+    for (let i = 0; i < 16; i++) {
+      for (const side of [-1, 1]) {
+        const y = 5 + i * 13 + random() * 7;
+        const dx = side * (0.67 + random() * 0.31) * (110 - i * 6.7);
+        const dy = 35 + (15 - i) * 2 + random() * 8;
+        line(128, y, 128 + dx, y + dy, 4, '#275446');
+        const snowy = random() < 0.56;
+        for (let j = 0; j < 34; j++) {
+          const t = j / 34, x = 128 + t * dx, z = y + t * dy;
+          const tint = snowy && j < 26 ? (j % 2 ? '#adc6d4' : '#e3f1f7') : (j % 2 ? '#396858' : '#1e483e');
+          line(x, z, x + side * (random() - 0.19) * 22, z + 5 + random() * 14, snowy ? 3.9 : 2.5, tint);
+        }
+      }
+    }
+  });
+}

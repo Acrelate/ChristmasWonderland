@@ -1,5 +1,5 @@
 import {
-  AdditiveBlending,
+  AdditiveBlending, BackSide, SphereGeometry,
   InstancedBufferGeometry,
   InstancedBufferAttribute,
   CircleGeometry,
@@ -17,7 +17,7 @@ import {
 } from 'three/webgpu';
 import type { Texture } from 'three/webgpu';
 import {
-  attribute,
+  attribute, cameraPosition,
   color,
   mix,
   mx_noise_float,
@@ -99,7 +99,9 @@ function snowMesh(geometry: InstancedBufferGeometry, clock: FxClock, softDot: Te
   const y = seed.y.sub(t.mul(seed.w)).mod(HEIGHT).add(HEIGHT).mod(HEIGHT);
   const x = seed.x.add(sin(t.mul(0.35).add(seed.y)).mul(1.1));
   const z = seed.z.add(sin(t.mul(0.27).add(seed.x)).mul(0.9));
-  material.positionNode = vec3(x, y, z);
+  // Wrap the snowfall in world space to cover distant viewpoints.
+  const wrapped = vec2(x, z).sub(cameraPosition.xz).add(35).mod(70).add(70).mod(70).sub(35).add(cameraPosition.xz);
+  material.positionNode = vec3(wrapped.x, y, wrapped.y);
 
   const points = new Mesh(geometry, material);
   points.frustumCulled = false;
@@ -108,7 +110,7 @@ function snowMesh(geometry: InstancedBufferGeometry, clock: FxClock, softDot: Te
 
 /* ————— Stars on a distant dome ————— */
 
-export function createStars(clock: FxClock, softDot: Texture, count = 650) {
+export function createStars(clock: FxClock, softDot: Texture, count = 1700) {
   const rng = mulberry32(77);
   const positions = new Float32Array(count * 3);
   for (let i = 0; i < count; i++) {
@@ -124,7 +126,7 @@ export function createStars(clock: FxClock, softDot: Texture, count = 650) {
   const star = attribute('aStar', 'vec3') as unknown as ReturnType<typeof vec3>;
   const material = new SpriteNodeMaterial({ transparent: true, depthWrite: false, blending: AdditiveBlending, map: softDot });
   material.positionNode = star;
-  material.scaleNode = vec2(0.34);
+  material.scaleNode = vec2(sin(star.x.mul(12)).mul(0.14).add(0.33));
   material.fog = false;
   material.colorNode = color('#cfe0ff');
   const twinkle = sin(clock.time.mul(1.4).add(star.x.mul(13.7))).mul(0.28).add(0.75);
@@ -134,30 +136,60 @@ export function createStars(clock: FxClock, softDot: Texture, count = 650) {
   return points;
 }
 
-/* ————— Aurora ribbons ————— */
+/* ————— Night sky and folded curtains ————— */
 
-export function createAurora(clock: FxClock, phase = 0) {
-  const t = clock.time.add(phase);
-  const material = new MeshBasicNodeMaterial({
-    transparent: true,
-    depthWrite: false,
-    side: DoubleSide,
-    blending: AdditiveBlending,
+export function createSky() {
+  const material = new MeshBasicNodeMaterial({ fog: false, side: BackSide, depthWrite: false });
+  const ray = positionWorld.sub(cameraPosition).normalize();
+  const elevation = ray.y.max(0);
+  const sky = mix(color('#334c70'), color('#0b1834'), elevation.smoothstep(0, 0.38));
+  const zenith = mix(sky, color('#030819'), elevation.smoothstep(0.28, 0.83));
+  const distance = ray.sub(vec3(-0.42, 0.255, -1).normalize()).length();
+  const halo = distance.mul(-11).exp().mul(0.27).add(distance.mul(-50).exp().mul(0.4));
+  const moon = distance.smoothstep(0.024, 0.025).oneMinus();
+  const maria = mx_noise_float(ray.mul(187)).mul(0.48).add(1.65);
+  material.colorNode = zenith.add(color('#8bbfff').mul(halo)).add(color('#e2efff').mul(moon.mul(maria)));
+  const dome = new Mesh(new SphereGeometry(248, 40, 24), material);
+  dome.renderOrder = -10;
+  return dome;
+}
+
+// A curved strip folds back on itself in depth. Thin filaments travel along
+// the strip while their upper ends taper into a much softer violet layer.
+export function createAurora(clock: FxClock, second = false) {
+  const geometry = new PlaneGeometry(1, 1, 384, 1);
+  const pos = geometry.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const u = geometry.attributes.uv.getX(i);
+    const v = geometry.attributes.uv.getY(i);
+    const a = (u - 0.5) * 3.3 + (second ? 0.45 : -0.18);
+    const fold = a * 12 + (second ? 1.4 : 0);
+    const r = (second ? 178 : 156) + 20 * Math.sin(fold * 0.51) + 9 * Math.sin(fold);
+    const angle = a + 0.041 * Math.cos(fold) + 0.021 * Math.sin(2.2 * fold);
+    const floor = (second ? 47 : 29) + Math.sin(fold * 0.74) * 10 + Math.cos(fold * 1.94) * 3.7;
+    pos.setXYZ(i, r * Math.sin(angle) - v * 9, floor + v * 60, -r * Math.cos(angle));
+  }
+  const mat = new MeshBasicNodeMaterial({
+    transparent: true, depthWrite: false, side: DoubleSide, blending: AdditiveBlending, fog: false,
   });
-  material.fog = false;
-  material.positionNode = positionLocal.add(
-    vec3(0, sin(uv().x.mul(7).add(t.mul(0.25))).mul(3.4), 0),
-  );
-  const hue = uv().x.mul(0.85).add(sin(t.mul(0.1)).mul(0.15)).clamp(0, 1);
-  material.colorNode = mix(color('#37d6a5'), color('#6a5cff'), hue);
-  const band = uv().y.sub(0.5).abs().mul(2).oneMinus().clamp(0, 1).pow(1.7);
-  const ripple = sin(uv().x.mul(11).add(t.mul(0.4))).mul(0.25).add(0.75);
-  const edgeX = sin(uv().x.mul(Math.PI)).clamp(0, 1).pow(1.3);
-  material.opacityNode = band.mul(ripple).mul(edgeX).mul(0.42);
-
-  const mesh = new Mesh(new PlaneGeometry(150, 30, 96, 1), material);
-  mesh.position.set(-15, 40, -125);
-  mesh.rotation.x = 0.35;
+  mat.forceSinglePass = true;
+  const t = clock.time.mul(second ? 0.12 : 0.16);
+  const u = uv().x, v = uv().y;
+  const wave = sin(u.mul(32).add(t)).add(sin(u.mul(73).sub(t.mul(1.7))).mul(0.33));
+  mat.positionNode = positionLocal.add(vec3(wave.mul(3.2), wave.mul(2.2), sin(u.mul(43).sub(t)).mul(6)));
+  const flow = u.add(t.mul(0.004)).add(wave.mul(0.006));
+  const noise = (scale: number) => mx_noise_float(vec2(flow.mul(scale), t.mul(0.56)));
+  const strands = noise(540).mul(0.38).add(noise(1230).mul(0.2)).add(noise(185).mul(0.35)).add(0.73);
+  const density = noise(21).mul(0.58).add(0.6).clamp(0.08, 1);
+  const h = v.sub(0.086).sub(noise(95).mul(0.025));
+  const peak = h.smoothstep(-0.056, 0.025).mul(h.max(0).mul(-4.7).exp());
+  const glow = h.abs().mul(-6.2).exp().mul(0.16);
+  const edge = u.smoothstep(0, 0.19).mul(u.smoothstep(0.81, 1).oneMinus());
+  const base = mix(color('#4bff94'), color('#28bcea'), u.smoothstep(0.42, 0.76));
+  mat.colorNode = mix(second ? color('#63aaff') : base, color('#be66e6'), v.smoothstep(0.16, 0.56));
+  mat.opacityNode = peak.mul(strands.max(0)).add(glow).mul(density).mul(edge)
+    .mul(v.smoothstep(0, 0.065)).mul(v.smoothstep(0.67, 1).oneMinus()).mul(second ? 0.39 : 0.86);
+  const mesh = new Mesh(geometry, mat);
   mesh.frustumCulled = false;
   return mesh;
 }
