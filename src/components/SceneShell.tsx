@@ -95,12 +95,12 @@ export default function SceneShell({ scene }: { scene: RegisteredScene }) {
 
         {/* Loading veil */}
         {!ready && !error && (
-          <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-5 bg-black">
+          <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-5 bg-[#0a1622]">
             <Snowflake className="size-6 animate-spin text-gold [animation-duration:6s]" />
             <p className="font-mono text-[11px] tracking-[0.24em] text-ink-secondary">
-              WAKING THE WINTER WORLD
+              Christmas Wonderland
             </p>
-            <p className="text-[12px] text-ink-faint">Compiling shaders & warming the lanterns…</p>
+            <p className="text-[12px] text-ink-faint">{backend ? '铺开雪地，等待第一帧…' : '正在点亮街灯…'}</p>
           </div>
         )}
 
@@ -111,8 +111,9 @@ export default function SceneShell({ scene }: { scene: RegisteredScene }) {
               This world needs a browser with WebGPU or WebGL2 enabled. Try a recent Chrome, Edge or
               Safari with hardware acceleration on.
             </p>
+            <button className="hud-button" onClick={() => location.reload()}>重试</button>
             <p className="max-w-md font-mono text-[11px] text-ink-faint">{error}</p>
-            <Link to="/" className="hud-button hud-panel rounded-xl px-4 text-[13px]">
+            <Link to="/gallery" className="hud-button hud-panel rounded-xl px-4 text-[13px]">
               <ArrowLeft className="size-4" /> Back to the gallery
             </Link>
           </div>
@@ -121,18 +122,19 @@ export default function SceneShell({ scene }: { scene: RegisteredScene }) {
         {/* HUD */}
         {ready && !error && hudVisible && (
           <>
-            <div className="absolute inset-x-0 top-0 z-10 flex items-start justify-between p-4 sm:p-5">
+            <div className="absolute inset-x-0 top-0 z-10 flex items-start justify-between max-sm:flex-col max-sm:gap-2 p-4 sm:p-5">
               <div className="flex items-center gap-3">
-                <Link to="/" aria-label="Back to gallery" className="hud-button hud-panel">
+                <Link to="/gallery" aria-label="Back to gallery" className="hud-button hud-panel">
                   <ArrowLeft className="size-4" />
                 </Link>
-                <div className="hud-panel max-w-[42vw] rounded-xl px-3.5 py-2 sm:max-w-none">
-                  <p className="truncate text-[13px] font-medium leading-tight">{meta.title}</p>
-                  <p className="mt-0.5 text-[11px] text-ink-faint">{meta.titleZh}</p>
+                <div className="hud-panel max-w-[70vw] rounded-xl px-3.5 py-2 sm:max-w-none">
+                  <p className="truncate text-[13px] font-medium leading-tight">{meta.id === 'snowy-christmas-eve' ? 'Christmas Wonderland' : meta.title}</p>
+                  <p className="mt-0.5 text-[11px] text-ink-faint">{meta.id === 'snowy-christmas-eve' ? '圣诞奇境小镇 · Acrelate' : meta.titleZh}
+                    <span className="block sm:hidden">{backend === 'webgpu' ? 'WebGPU' : 'WebGL2'}</span></p>
                 </div>
               </div>
-              <div className="flex items-center gap-2">
-                <span className="badge hud-panel hidden !border-transparent sm:inline-flex">
+              <div className="flex items-center gap-2 max-sm:ml-12">
+                <span className="badge hud-panel max-sm:!hidden !border-transparent">
                   {backend === 'webgpu' ? 'WebGPU · TSL' : 'WebGL2 · TSL'}
                 </span>
                 <div className="hud-panel flex items-center gap-0.5 rounded-xl p-0.5">
@@ -205,9 +207,9 @@ export default function SceneShell({ scene }: { scene: RegisteredScene }) {
         )}
 
         {/* Blessing, revealed after the cinematic */}
-        {cinematicEnded && !blessingDismissed && !error && (
-          <div className="fade-slow pointer-events-none absolute inset-x-0 bottom-20 z-10 flex flex-col items-center gap-2 px-6 text-center opacity-100 sm:bottom-24">
-            <p className="text-[clamp(1.6rem,3.4vw,2.6rem)] font-medium tracking-[0.08em] text-white/95">
+        {hudVisible && cinematicEnded && !blessingDismissed && !error && (
+          <div className="fade-slow pointer-events-none absolute inset-x-0 bottom-16 z-10 flex flex-col items-center gap-2 px-6 text-center opacity-100 sm:bottom-24">
+            <p className="text-[clamp(1rem,1.8vw,1.45rem)] font-medium tracking-[0.08em] text-white/95">
               Merry Christmas
             </p>
             <p className="blessing text-[clamp(0.85rem,1.5vw,1.05rem)] leading-relaxed text-white/75">

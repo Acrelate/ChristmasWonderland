@@ -24,6 +24,7 @@ import {
   buildLantern,
   buildMountains,
   buildPath,
+  buildShop,
   buildTerrain,
   heightAt,
 } from './geometry';
@@ -47,10 +48,10 @@ export interface SnowyEveHandle extends SceneController {
 
 const CINEMATIC_END = 10;
 const SHOTS = [
-  { t: 0, pos: new Vector3(2.0, 1.5, 17.0), target: new Vector3(0, 3.6, 0) },
-  { t: 3.6, pos: new Vector3(6.2, 3.4, 12.5), target: new Vector3(0, 4.0, 0) },
-  { t: 7.0, pos: new Vector3(11.8, 5.2, 5.0), target: new Vector3(0, 4.2, 0) },
-  { t: CINEMATIC_END, pos: new Vector3(15.5, 6.8, 20.5), target: new Vector3(0, 4.2, 0) },
+  { t: 0, pos: new Vector3(5, 11, 25), target: new Vector3(0, 3.6, 0) },
+  { t: 3.6, pos: new Vector3(0, 3.5, 17), target: new Vector3(0, 4.0, 0) },
+  { t: 7.0, pos: new Vector3(-3.8, 3.2, 15), target: new Vector3(0, 3.5, 0) },
+  { t: CINEMATIC_END, pos: new Vector3(2.8, 5.6, 18), target: new Vector3(0, 3.5, 0) },
 ];
 
 const easeInOut = (t: number) => -(Math.cos(Math.PI * t) - 1) / 2;
@@ -81,7 +82,7 @@ export function createSnowyChristmasScene(ctx: ViewportContext, hooks: SceneHook
   moon.shadow.camera.far = 90;
   moon.shadow.bias = -0.0005;
   scene.add(moon);
-  scene.add(new HemisphereLight('#7d95b8', '#0c1420', 0.32));
+  scene.add(new HemisphereLight('#abc8ef', '#614741', 0.72));
 
   /* ————— World assembly ————— */
   scene.add(buildTerrain());
@@ -90,8 +91,13 @@ export function createSnowyChristmasScene(ctx: ViewportContext, hooks: SceneHook
   const tree = buildChristmasTree();
   scene.add(tree.group);
 
-  const cabin = buildCabin(makeWoodTexture(), makeWindowTexture());
-  cabin.group.position.set(-5.4, heightAt(-5.4, -3.2), -3.2);
+  const wood = makeWoodTexture(), glass = makeWindowTexture();
+  const shop = buildShop(wood, glass);
+  shop.position.set(7.3, 0, -4.4);
+  shop.rotation.y = -0.76;
+  scene.add(shop);
+  const cabin = buildCabin(wood, glass);
+  cabin.group.position.set(-7.6, heightAt(-7.6, -4.2), -4.2);
   cabin.group.rotation.y = 0.55;
   scene.add(cabin.group);
   cabin.group.updateMatrixWorld(true);
@@ -100,7 +106,7 @@ export function createSnowyChristmasScene(ctx: ViewportContext, hooks: SceneHook
   for (const [x, z] of [
     [1.9, 9.8],
     [-1.7, 6.4],
-    [-1.8, 3.4],
+    [-4.9, 4.2], [4.9, 4.2],
   ]) {
     const lantern = buildLantern();
     lantern.position.set(x, heightAt(x, z), z);
@@ -146,13 +152,13 @@ export function createSnowyChristmasScene(ctx: ViewportContext, hooks: SceneHook
   auroraB.rotation.x = 0.35;
   auroraB.rotation.z = -0.1;
   scene.add(auroraB);
-  scene.add(createIcePond(!new URLSearchParams(window.location.search).has('noice')));
+  scene.add(createIcePond(ctx.isWebGPU && !new URLSearchParams(window.location.search).has('noice')));
   const smoke = createSmoke(chimneyTop, softDot);
   scene.add(smoke.group);
 
   /* ————— Camera: scripted dolly, then free orbit ————— */
   const controls = new OrbitControls(camera, ctx.canvas);
-  controls.target.copy(SHOTS.at(-1)!.target);
+  controls.target.copy(SHOTS[0].target);
   controls.enableDamping = true;
   controls.dampingFactor = 0.055;
   controls.minDistance = 6;
@@ -171,8 +177,10 @@ export function createSnowyChristmasScene(ctx: ViewportContext, hooks: SceneHook
     hooks.onCinematicEnd();
   };
   // A deliberate drag hands the camera over immediately.
-  ctx.canvas.addEventListener('pointerdown', finishCinematic);
-  bag.onDispose(() => ctx.canvas.removeEventListener('pointerdown', finishCinematic));
+  for (const event of ['pointerdown', 'wheel']) {
+    ctx.canvas.addEventListener(event, finishCinematic, true);
+    bag.onDispose(() => ctx.canvas.removeEventListener(event, finishCinematic, true));
+  }
 
   /* ————— Post-processing: restrained bloom, AgX handles exposure ————— */
   // PostProcessing's async pass chain is unreliable on the WebGL2 backend;
@@ -189,10 +197,16 @@ export function createSnowyChristmasScene(ctx: ViewportContext, hooks: SceneHook
   return {
     scene,
     camera,
+    seek(time) {
+      cinematicT = Math.max(0, time);
+      cinematic = true;
+      controls.enabled = false;
+    },
     replay() {
       cinematic = true;
       cinematicT = 0;
       controls.enabled = false;
+      controls.target.copy(SHOTS[0].target);
       camera.position.copy(SHOTS[0].pos);
       camera.lookAt(SHOTS[0].target);
     },
@@ -221,7 +235,7 @@ export function createSnowyChristmasScene(ctx: ViewportContext, hooks: SceneHook
     },
     resize(width, height) {
       const aspect = width / height;
-      camera.fov = aspect < 0.9 ? 52 : aspect < 1.4 ? 40 : 34;
+      camera.fov = aspect < 0.9 ? 48 : aspect < 1.4 ? 40 : 34;
       camera.updateProjectionMatrix();
     },
   };

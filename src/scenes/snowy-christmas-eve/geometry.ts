@@ -1,6 +1,5 @@
 import {
   CatmullRomCurve3,
-  CircleGeometry,
   Color,
   ConeGeometry,
   CylinderGeometry,
@@ -24,7 +23,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { color, mix, mx_noise_float, positionWorld } from 'three/tsl';
 import { mulberry32 } from './textures';
 
-const rng = mulberry32(20261225);
+let rng = mulberry32(20261225);
 const rand = (a: number, b: number) => a + rng() * (b - a);
 
 /* ————— Terrain height field (shared by geometry and object placement) ————— */
@@ -57,6 +56,7 @@ const smooth = (a: number, b: number, x: number) => {
 export function heightAt(x: number, z: number) {
   const distance = Math.hypot(x, z);
   const mask = smooth(10, 28, distance);
+  if (Math.hypot(x - 11, z - 2) < 5.6) return 0;
   return (valueNoise(x * 0.09, z * 0.09) - 0.5) * 3.2 * mask + (valueNoise(x * 0.6, z * 0.6) - 0.5) * 0.1;
 }
 
@@ -66,11 +66,19 @@ function snowMaterial() {
   const base = mix(color('#c7d6e8'), color('#eef4fc'), drift);
   // Sparse glints on the snow; clamp keeps pow() away from negative bases.
   const glint = mx_noise_float(positionWorld.mul(140)).clamp(0, 1).pow(24).mul(0.85);
-  material.colorNode = base.add(glint);
+  // Stamp the plaza and approach into the snow itself so the paths follow the terrain.
+  const p = positionWorld.xz;
+  const edge = drift.sub(0.5).mul(0.38);
+  const ring = p.length().sub(5).abs().add(edge).smoothstep(1.05, 1.24).oneMinus();
+  const street = p.x.abs().add(edge).smoothstep(1.35, 1.55).oneMinus()
+    .mul(p.y.smoothstep(3.8, 4.4)).mul(p.y.smoothstep(15, 18).oneMinus());
+  const compact = mix(color('#8496ac'), color('#b9c9df'), drift);
+  material.colorNode = mix(base.add(glint), compact, ring.max(street));
   return material;
 }
 
 export function buildTerrain() {
+  rng = mulberry32(20261225);
   const geometry = new PlaneGeometry(160, 160, 150, 150);
   geometry.rotateX(-Math.PI / 2);
   const positions = geometry.attributes.position;
@@ -102,16 +110,31 @@ export function buildChristmasTree() {
   trunk.castShadow = true;
   group.add(trunk);
 
+  // Scalloped, staggered boughs with snow resting on their outer edges.
+  function bough(radius: number, height: number, phase: number) {
+    const geo = new ConeGeometry(radius, height, 80, 5);
+    const pos = geo.attributes.position;
+    for (let j = 0; j < pos.count; j++) {
+      const x = pos.getX(j), z = pos.getZ(j);
+      const a = Math.atan2(x, z) + phase;
+      const d = Math.hypot(x, z) / radius;
+      const tip = (Math.cos(a * 16) + Math.cos(a * 7) * 0.45) * d;
+      const scale = 0.92 + 0.08 * tip + 0.08 * d * d;
+      pos.setXYZ(j, x * scale, pos.getY(j) - tip * 0.09 * d, z * scale);
+    }
+    geo.computeVertexNormals();
+    return geo;
+  }
   for (let i = 0; i < 7; i++) {
     const y0 = 0.9 + i * 0.78;
-    const h = 2.0 - i * 0.16;
-    const r = 2.35 - i * 0.3;
-    const tier = new Mesh(new ConeGeometry(r, h, 12), green);
+    const h = 2.0 - i * 0.08;
+    const r = 2.35 - i * 0.31;
+    const tier = new Mesh(bough(r, h, i), green);
     tier.position.y = y0 + h / 2;
     tier.castShadow = true;
     group.add(tier);
-    const cap = new Mesh(new ConeGeometry(r * 0.47, h * 0.47, 12), snow);
-    cap.position.y = y0 + h - h * 0.235 + 0.03;
+    const cap = new Mesh(bough(r * 0.8, h * 0.8, i), snow);
+    cap.position.y = y0 + h - h * 0.4 + 0.085;
     group.add(cap);
   }
 
@@ -143,16 +166,16 @@ export function buildChristmasTree() {
   }
 
   // Fairy lights: HDR colors so the bloom pass picks them up, not the snow.
-  const bulbGeometry = new SphereGeometry(0.035, 8, 6);
+  const bulbGeometry = new SphereGeometry(0.049, 8, 6);
   const warmBulb = new MeshBasicNodeMaterial();
   warmBulb.colorNode = color('#ffd9a0').mul(2.6);
   const coolBulb = new MeshBasicNodeMaterial();
   coolBulb.colorNode = color('#bfe3ff').mul(2.1);
-  for (let i = 0; i < 70; i++) {
+  for (let i = 0; i < 130; i++) {
     const t = rand(0.04, 0.97);
     const angle = rand(0, Math.PI * 2);
     const r = (2.32 * (1 - t) + 0.2) * 1.04;
-    const bulb = new Mesh(bulbGeometry, i % 3 === 0 ? coolBulb : warmBulb);
+    const bulb = new Mesh(bulbGeometry, i % 6 === 0 ? coolBulb : warmBulb);
     bulb.position.set(Math.cos(angle) * r, 0.95 + t * 5.9, Math.sin(angle) * r);
     group.add(bulb);
   }
@@ -205,12 +228,12 @@ export function buildCabin(woodMap: Texture, windowMap: Texture) {
   for (const side of [-1, 1]) {
     const slab = new Mesh(new BoxGeometry(4.9, 0.14, 2.2), roofMat);
     slab.position.set(0, 3.32, side * 0.85);
-    slab.rotation.x = -side * pitch;
+    slab.rotation.x = side * pitch;
     slab.castShadow = true;
     group.add(slab);
     const snowSlab = new Mesh(new BoxGeometry(4.95, 0.1, 2.2), snowMat);
     snowSlab.position.set(0, 3.47, side * 0.85);
-    snowSlab.rotation.x = -side * pitch;
+    snowSlab.rotation.x = side * pitch;
     group.add(snowSlab);
   }
   // Gable triangles close the roof at both ends.
@@ -244,6 +267,14 @@ export function buildCabin(woodMap: Texture, windowMap: Texture) {
     const pane = new Mesh(new PlaneGeometry(0.8, 0.9), windowMaterial);
     pane.position.set(x, 1.5, 1.765);
     group.add(pane);
+    const sill = new Mesh(new BoxGeometry(1.08, 0.11, 0.27), snowMat);
+    sill.position.set(x, 0.98, 1.83);
+    group.add(sill);
+    for (const side of [-1, 1]) {
+      const shutter = new Mesh(new BoxGeometry(0.23, 1.03, 0.09), darkWood);
+      shutter.position.set(x + side * 0.6, 1.5, 1.74);
+      group.add(shutter);
+    }
   }
   const door = new Mesh(new BoxGeometry(0.82, 1.55, 0.08), darkWood);
   door.position.set(0, 0.78, 1.72);
@@ -251,6 +282,14 @@ export function buildCabin(woodMap: Texture, windowMap: Texture) {
   const knob = new Mesh(new SphereGeometry(0.04, 8, 6), new MeshStandardNodeMaterial({ color: new Color('#d8b27c'), metalness: 0.8, roughness: 0.3 }));
   knob.position.set(0.26, 0.85, 1.78);
   group.add(knob);
+
+  const awning = new Mesh(new BoxGeometry(1.45, 0.14, 0.92), snowMat);
+  awning.position.set(0, 2.25, 2.06);
+  awning.rotation.x = 0.2;
+  group.add(awning);
+  const step = new Mesh(new BoxGeometry(1.38, 0.16, 0.64), darkWood);
+  step.position.set(0, 0.04, 1.98);
+  group.add(step);
 
   const porchLight = new PointLight('#ffb46a', 18, 11, 2);
   porchLight.position.set(0, 2.0, 2.3);
@@ -323,11 +362,11 @@ export function buildForest() {
     new ConeGeometry(0.6, 1.6, 8).translate(0, 4.0, 0),
   ]);
   const snowGeo = mergeGeometries([
-    new ConeGeometry(0.55, 1.0, 8).translate(0, 2.25, 0),
-    new ConeGeometry(0.42, 0.85, 8).translate(0, 3.5, 0),
-    new ConeGeometry(0.28, 0.7, 8).translate(0, 4.5, 0),
+    new ConeGeometry(1.08, 2, 12).translate(0, 1.72, 0),
+    new ConeGeometry(0.78, 1.7, 12).translate(0, 3.13, 0),
+    new ConeGeometry(0.54, 1.5, 12).translate(0, 4.19, 0),
   ]);
-  const count = 34;
+  const count = 112;
   const pines = new InstancedMesh(greenGeo, new MeshStandardNodeMaterial({ color: new Color('#122c22'), roughness: 0.95 }), count);
   const caps = new InstancedMesh(snowGeo, new MeshStandardNodeMaterial({ color: new Color('#cfdceb'), roughness: 0.95 }), count);
   const dummy = new Object3D();
@@ -338,9 +377,10 @@ export function buildForest() {
     const x = Math.cos(angle) * radius;
     const z = Math.sin(angle) * radius;
     if (z > 10 && Math.abs(x) < 7) continue; // keep the approach path clear
+    if (z < 0 && Math.abs(x - z * 0.15) < 4) continue;
     dummy.position.set(x, heightAt(x, z) - 0.05, z);
     dummy.rotation.set(0, rand(0, Math.PI * 2), 0);
-    dummy.scale.setScalar(rand(0.9, 2.3));
+    dummy.scale.setScalar(rand(0.6, 1.65));
     dummy.updateMatrix();
     pines.setMatrixAt(placed, dummy.matrix);
     caps.setMatrixAt(placed, dummy.matrix);
@@ -375,18 +415,67 @@ export function buildMountains() {
   return group;
 }
 
-/** Trampled-snow footsteps leading to the tree. */
+/** Snow banks break at the street and the two shopfront approaches. */
 export function buildPath() {
   const group = new Group();
-  const material = new MeshStandardNodeMaterial({ color: new Color('#aebfd4'), roughness: 1 });
-  for (let i = 0; i < 7; i++) {
-    const z = 2.5 + i * 1.7;
-    const x = (i % 2 === 0 ? -1 : 1) * 0.35;
-    const print = new Mesh(new CircleGeometry(0.8, 20), material);
-    print.rotation.x = -Math.PI / 2;
-    print.scale.set(0.75, 1, 1.15);
-    print.position.set(x, heightAt(x, z) + 0.02, z);
-    group.add(print);
+  const snow = new MeshStandardNodeMaterial({ color: '#dae6f4', roughness: 1 });
+  const drifts = [];
+  for (let i = 0; i < 112; i++) {
+    const a = i * Math.PI / 56;
+    if (Math.cos(a) > 0.94 || Math.abs(Math.cos(a) + 0.48) < 0.24) continue;
+    const x = 6.35 * Math.sin(a), z = 6.35 * Math.cos(a);
+    drifts.push(new SphereGeometry(1, 10, 6).scale(0.48, rand(0.1, 0.24), 0.26)
+      .rotateY(a).translate(x, heightAt(x, z), z));
   }
+  const bank = new Mesh(mergeGeometries(drifts), snow);
+  bank.receiveShadow = true;
+  group.add(bank);
+  return group;
+}
+
+export function buildShop(wood: Texture, glass: Texture) {
+  const group = new Group();
+  const timber = new MeshStandardNodeMaterial({ map: wood });
+  const spruce = new MeshStandardNodeMaterial({ color: '#174943' });
+  const red = new MeshStandardNodeMaterial({ color: '#ad2937' });
+  const cream = new MeshStandardNodeMaterial({ color: '#ffe7c4' });
+  const snow = new MeshStandardNodeMaterial({ color: '#e2efff', roughness: 0.95 });
+  const window = new MeshStandardNodeMaterial({ map: glass, emissiveMap: glass, emissive: '#ffc177', emissiveIntensity: 2 });
+  const bulb = new MeshBasicNodeMaterial({ color: new Color('#ffcb71').multiplyScalar(3) });
+  const cube = new BoxGeometry();
+  function block(mat: MeshStandardNodeMaterial, x: number, y: number, z: number, w: number, h: number, d: number) {
+    const mesh = new Mesh(cube, mat);
+    mesh.scale.set(w, h, d);
+    mesh.position.set(x, y, z);
+    mesh.castShadow = mesh.receiveShadow = true;
+    group.add(mesh);
+    return mesh;
+  }
+  block(timber, 0, 1.5, 0, 5, 3, 3);
+  block(spruce, 0, 1.2, 1.51, 5, 2.4, 0.12);
+  block(red, 0, 1, 1.6, 0.86, 2, 0.12);
+  block(window, 0, 1.45, 1.68, 0.56, 0.77, 0.05);
+  for (const side of [-1, 1]) {
+    block(window, side * 1.47, 1.23, 1.63, 1.65, 1.42, 0.1);
+    block(spruce, side * 1.47, 1.23, 1.7, 0.06, 1.44, 0.08);
+    block(snow, side * 1.47, 0.5, 1.76, 1.83, 0.11, 0.32);
+    block(spruce, 0, 3.48, side * 0.87, 5.5, 0.22, 2.2).rotation.x = side * 0.51;
+    block(snow, 0, 3.65, side * 0.87, 5.56, 0.21, 2.25).rotation.x = side * 0.51;
+  }
+  const lamps = new InstancedMesh(new SphereGeometry(0.055, 8, 6), bulb, 17);
+  const dummy = new Object3D();
+  for (let i = -8; i <= 8; i++) {
+    block(i % 2 ? cream : red, i * 0.3, 2.38, 1.96, 0.301, 0.11, 1).rotation.x = 0.32;
+    dummy.position.set(i * 0.3, 2.16, 2.44);
+    dummy.updateMatrix();
+    lamps.setMatrixAt(i + 8, dummy.matrix);
+  }
+  const spill = new PointLight('#ffb055', 9, 5, 2);
+  spill.position.set(0, 1.65, 2.55);
+  group.add(lamps, spill);
+  const wreath = new Mesh(new TorusGeometry(0.31, 0.09, 8, 28), spruce);
+  wreath.position.set(0, 1.41, 1.79);
+  group.add(wreath);
+  block(red, 0, 1.69, 1.88, 0.29, 0.14, 0.09);
   return group;
 }

@@ -1,7 +1,7 @@
 import {
   AdditiveBlending,
-  BufferAttribute,
-  BufferGeometry,
+  InstancedBufferGeometry,
+  InstancedBufferAttribute,
   CircleGeometry,
   Color,
   DoubleSide,
@@ -10,8 +10,6 @@ import {
   MeshBasicNodeMaterial,
   MeshStandardNodeMaterial,
   PlaneGeometry,
-  Points,
-  PointsNodeMaterial,
   RingGeometry,
   Sprite,
   SpriteNodeMaterial,
@@ -24,7 +22,6 @@ import {
   mix,
   mx_noise_float,
   normalView,
-  pointUV,
   positionLocal,
   positionWorld,
   reflector,
@@ -32,6 +29,7 @@ import {
   texture,
   uniform,
   uv,
+  vec2,
   vec3,
   vec4,
 } from 'three/tsl';
@@ -44,7 +42,7 @@ export interface FxClock {
 }
 export const createFxClock = (): FxClock => ({ time: createTimeUniform() });
 
-/* ————— Snowfall: vertex-animated points, identical on WebGPU and WebGL2 ————— */
+/* ————— Snowfall: vertex-animated billboards, identical on WebGPU and WebGL2 ————— */
 
 export function createSnowfall(clock: FxClock, softDot: Texture, count = 9000) {
   const rng = mulberry32(1224);
@@ -57,25 +55,37 @@ export function createSnowfall(clock: FxClock, softDot: Texture, count = 9000) {
     seeds[i * 4 + 2] = (rng() - 0.5) * AREA;
     seeds[i * 4 + 3] = 0.55 + rng() * 1.15; // fall speed, m/s
   }
-  const geometry = new BufferGeometry();
-  geometry.setAttribute('position', new BufferAttribute(new Float32Array(count * 3), 3));
-  geometry.setAttribute('aSeed', new BufferAttribute(seeds, 4));
+  const geometry = billboardGeometry(count);
+  geometry.setAttribute('aSeed', new InstancedBufferAttribute(seeds, 4));
+  return snowMesh(geometry, clock, softDot, HEIGHT);
+}
+
+function billboardGeometry(count: number) {
+  const plane = new PlaneGeometry();
+  const geometry = new InstancedBufferGeometry();
+  geometry.setIndex(plane.index);
+  geometry.setAttribute('position', plane.attributes.position);
+  geometry.setAttribute('uv', plane.attributes.uv);
+  geometry.instanceCount = count;
+  return geometry;
+}
+
+function snowMesh(geometry: InstancedBufferGeometry, clock: FxClock, softDot: Texture, HEIGHT: number) {
 
   // attribute() is untyped for custom attributes; assert the vec4 swizzle shape.
   const seed = attribute('aSeed', 'vec4') as unknown as ReturnType<typeof vec4>;
   const t = clock.time;
-  const material = new PointsNodeMaterial({ transparent: true, depthWrite: false });
-  material.size = 0.08;
-  material.sizeAttenuation = true;
+  const material = new SpriteNodeMaterial({ transparent: true, depthWrite: false, map: softDot });
+  material.scaleNode = vec2(seed.w.mul(0.045));
   material.colorNode = color('#e8f1ff');
-  material.opacityNode = texture(softDot, pointUV).r.mul(0.75);
+  material.opacityNode = texture(softDot, uv()).a.mul(0.72);
   // Double mod keeps y positive on both GLSL and WGSL remainder semantics.
   const y = seed.y.sub(t.mul(seed.w)).mod(HEIGHT).add(HEIGHT).mod(HEIGHT);
   const x = seed.x.add(sin(t.mul(0.35).add(seed.y)).mul(1.1));
   const z = seed.z.add(sin(t.mul(0.27).add(seed.x)).mul(0.9));
   material.positionNode = vec3(x, y, z);
 
-  const points = new Points(geometry, material);
+  const points = new Mesh(geometry, material);
   points.frustumCulled = false;
   return points;
 }
@@ -93,16 +103,17 @@ export function createStars(clock: FxClock, softDot: Texture, count = 650) {
     positions[i * 3 + 1] = Math.cos(phi) * r + 4;
     positions[i * 3 + 2] = Math.sin(phi) * Math.sin(theta) * r;
   }
-  const geometry = new BufferGeometry();
-  geometry.setAttribute('position', new BufferAttribute(positions, 3));
-  const material = new PointsNodeMaterial({ transparent: true, depthWrite: false, blending: AdditiveBlending });
-  material.size = 1.9;
-  material.sizeAttenuation = false;
+  const geometry = billboardGeometry(count);
+  geometry.setAttribute('aStar', new InstancedBufferAttribute(positions, 3));
+  const star = attribute('aStar', 'vec3') as unknown as ReturnType<typeof vec3>;
+  const material = new SpriteNodeMaterial({ transparent: true, depthWrite: false, blending: AdditiveBlending, map: softDot });
+  material.positionNode = star;
+  material.scaleNode = vec2(0.34);
   material.fog = false;
   material.colorNode = color('#cfe0ff');
-  const twinkle = sin(clock.time.mul(1.4).add(positionLocal.x.mul(13.7))).mul(0.28).add(0.75);
-  material.opacityNode = texture(softDot, pointUV).r.mul(twinkle);
-  const points = new Points(geometry, material);
+  const twinkle = sin(clock.time.mul(1.4).add(star.x.mul(13.7))).mul(0.28).add(0.75);
+  material.opacityNode = texture(softDot, uv()).a.mul(twinkle);
+  const points = new Mesh(geometry, material);
   points.frustumCulled = false;
   return points;
 }
@@ -148,7 +159,7 @@ export function createIcePond(useReflection = true) {
       color('#1c3247'),
       mx_noise_float(positionWorld.mul(1.4)).mul(0.5).add(0.5),
     );
-    const cracks = mx_noise_float(positionWorld.mul(2.2)).abs().oneMinus().clamp(0, 1).pow(40).mul(0.035);
+    const cracks = mx_noise_float(positionWorld.mul(2.2)).abs().oneMinus().clamp(0, 1).pow(85).mul(0.012);
     material.colorNode = mix(tint, reflection.rgb.mul(color('#9fb6cc')), fresnel).add(cracks);
   } else {
     // Reflection-free fallback for backends where planar capture is unreliable.
@@ -161,7 +172,7 @@ export function createIcePond(useReflection = true) {
 
   const ice = new Mesh(new CircleGeometry(3.6, 48), material);
   ice.rotation.x = -Math.PI / 2;
-  ice.position.set(7.5, 0.03, 2.0);
+  ice.position.set(11, 0.03, 2.0);
   group.add(ice);
 
   const rim = new Mesh(
@@ -169,7 +180,7 @@ export function createIcePond(useReflection = true) {
     new MeshStandardNodeMaterial({ color: new Color('#aebfd4'), roughness: 0.95 }),
   );
   rim.rotation.x = -Math.PI / 2;
-  rim.position.set(7.5, 0.035, 2.0);
+  rim.position.set(11, 0.035, 2.0);
   group.add(rim);
   return group;
 }

@@ -25,6 +25,7 @@ export interface SceneController {
   /** Advance simulation time; dt is clamped and zero while paused. */
   update: (dt: number, elapsed: number) => void;
   /** Custom render path (e.g. post-processing). Defaults to renderer.render. */
+  seek?: (time: number) => void;
   render?: () => void | Promise<void>;
   resize?: (width: number, height: number) => void;
 }
@@ -65,6 +66,24 @@ export default function ThreeWebGPUViewport({
     let renderer: WebGPURenderer | null = null;
     const bag = new DisposableBag();
 
+    let active: Promise<unknown> | undefined;
+    const stop = () => {
+      if (disposed) return;
+      disposed = true;
+      cancelAnimationFrame(frameId);
+      const release = () => {
+        bag.dispose();
+        renderer?.dispose();
+      };
+      if (active) void active.then(release, release);
+      else release();
+    };
+    const fail = (error: unknown) => {
+      if (disposed) return;
+      stop();
+      callbacksRef.current.onError(error instanceof Error ? error.message : String(error));
+    };
+
     const boot = async () => {
       try {
         const canvas = document.createElement('canvas');
@@ -84,7 +103,13 @@ export default function ThreeWebGPUViewport({
         renderer.toneMapping = AgXToneMapping;
         renderer.toneMappingExposure = 1.0;
         renderer.outputColorSpace = SRGBColorSpace;
-        await renderer.init();
+        renderer.onDeviceLost = () => fail('图形设备连接中断，请重试。');
+        const lost = () => fail('WebGL 上下文丢失，请重试。');
+        canvas.addEventListener('webglcontextlost', lost);
+        bag.onDispose(() => canvas.removeEventListener('webglcontextlost', lost));
+        active = renderer.init();
+        await active;
+        active = undefined;
         if (disposed) return;
 
         const isWebGPU = Boolean((renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend);
@@ -122,9 +147,21 @@ export default function ThreeWebGPUViewport({
         const renderFrame = async () => {
           if (controller.render) await controller.render();
           else await renderer?.render(controller.scene, controller.camera);
-          if (!announced) {
+          if (!disposed && !announced) {
             announced = true;
             callbacksRef.current.onReady();
+          }
+        };
+        const draw = async (dt: number, time = elapsed + dt, seek = false) => {
+          if (disposed || active) throw new Error('Viewport unavailable or busy');
+          elapsed = time;
+          if (seek) controller.seek?.(time);
+          controller.update(dt, elapsed);
+          active = renderFrame();
+          try {
+            await active;
+          } finally {
+            active = undefined;
           }
         };
         const loop = (now: number) => {
@@ -132,43 +169,28 @@ export default function ThreeWebGPUViewport({
           frameId = requestAnimationFrame(loop);
           const dt = Math.min((now - last) / 1000, 0.05);
           last = now;
-          if (pausedRef.current) return;
-          elapsed += dt;
-          controller.update(dt, elapsed);
-          void renderFrame();
+          if (active || (announced && pausedRef.current)) return;
+          void draw(pausedRef.current ? 0 : dt).catch(fail);
         };
         // Deterministic stepping for QA/recording and throttled embedded browsers.
         const stage = {
-          step: async (dt = 1 / 60) => {
-            elapsed += dt;
-            controller.update(dt, elapsed);
-            await renderFrame();
-          },
-          setTime: async (time: number) => {
-            elapsed = time;
-            controller.update(0, time);
-            await renderFrame();
-          },
+          step: (dt = 1 / 60) => draw(dt),
+          setTime: (time: number) => draw(0, time, true),
           backend: (isWebGPU ? 'webgpu' : 'webgl2') as RenderBackend,
         };
         (window as unknown as { __STAGE__?: typeof stage }).__STAGE__ = stage;
         bag.onDispose(() => {
-          delete (window as unknown as { __STAGE__?: typeof stage }).__STAGE__;
+          const target = window as unknown as { __STAGE__?: typeof stage };
+          if (target.__STAGE__ === stage) delete target.__STAGE__;
         });
         frameId = requestAnimationFrame(loop);
       } catch (error) {
-        console.error('[wonderland] renderer boot failed', error);
-        callbacksRef.current.onError(error instanceof Error ? error.message : String(error));
+        fail(error);
       }
     };
 
     void boot();
-    return () => {
-      disposed = true;
-      cancelAnimationFrame(frameId);
-      bag.dispose();
-      renderer?.dispose();
-    };
+    return stop;
   }, []);
 
   return <div ref={hostRef} className="absolute inset-0" />;

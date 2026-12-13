@@ -6,7 +6,8 @@ export default function App() {
   return (
     <HashRouter>
       <Routes>
-        <Route path="/" element={<GalleryPage />} />
+        <Route path="/" element={<SceneRoutePage />} />
+        <Route path="/gallery" element={<GalleryPage />} />
         <Route path="/scenes/:sceneId" element={<SceneRoutePage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
