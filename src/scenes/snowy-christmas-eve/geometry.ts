@@ -7,7 +7,8 @@ import {
   ExtrudeGeometry,
   Group,
   InstancedMesh,
-  Mesh,  MeshStandardNodeMaterial,
+  Mesh,
+  MeshStandardNodeMaterial,
   MeshBasicNodeMaterial,
   Object3D,
   PlaneGeometry,
@@ -165,31 +166,49 @@ export function buildChristmasTree() {
     new MeshStandardNodeMaterial({ color: new Color('#b03040'), metalness: 0.45, roughness: 0.25, emissive: new Color('#400a12'), emissiveIntensity: 0.4 }),
     new MeshStandardNodeMaterial({ color: new Color('#9fc8e8'), metalness: 0.65, roughness: 0.22, emissive: new Color('#1c3c50'), emissiveIntensity: 0.4 }),
   ];
+  const ornament = new Object3D();
+  const balls = baubleMaterials.map(material => new InstancedMesh(baubleGeometry, material, 14));
+  group.add(...balls);
   for (let i = 0; i < 42; i++) {
     const t = rand(0.06, 0.94);
     const angle = rand(0, Math.PI * 2);
     const r = (2.3 * (1 - t) + 0.2) * rand(0.98, 1.06);
-    const ball = new Mesh(baubleGeometry, baubleMaterials[i % 3]);
-    ball.position.set(Math.cos(angle) * r, 1.0 + t * 5.85, Math.sin(angle) * r);
-    group.add(ball);
+    ornament.position.set(Math.cos(angle) * r, 1 + t * 5.85, Math.sin(angle) * r);
+    ornament.updateMatrix();
+    balls[i % 3].setMatrixAt(Math.floor(i / 3), ornament.matrix);
   }
 
   // Fairy lights: HDR colors so the bloom pass picks them up, not the snow.
-  const bulbs: Mesh[] = [];
+  const bulbs: { batch: InstancedMesh; index: number; position: Vector3 }[] = [];
   const bulbGeometry = new SphereGeometry(0.049, 8, 6);
   const warmBulb = new MeshBasicNodeMaterial();
   warmBulb.colorNode = color('#ffd9a0').mul(2.6);
   const coolBulb = new MeshBasicNodeMaterial();
   coolBulb.colorNode = color('#bfe3ff').mul(2.1);
-  for (let i = 0; i < 130; i++) {
+  const count = 130;
+  const coolCount = Math.ceil(count / 6);
+  const warm = new InstancedMesh(bulbGeometry, warmBulb, count - coolCount);
+  const cool = new InstancedMesh(bulbGeometry, coolBulb, coolCount);
+  group.add(warm, cool);
+  let w = 0, c = 0;
+  for (let i = 0; i < count; i++) {
     const t = rand(0.04, 0.97);
     const angle = rand(0, Math.PI * 2);
     const r = (2.32 * (1 - t) + 0.2) * 1.04;
-    const bulb = new Mesh(bulbGeometry, i % 6 === 0 ? coolBulb : warmBulb);
-    bulb.position.set(Math.cos(angle) * r, 0.95 + t * 5.9, Math.sin(angle) * r);
-    bulbs.push(bulb);
-    group.add(bulb);
+    const position = new Vector3(Math.cos(angle) * r, 0.95 + t * 5.9, Math.sin(angle) * r);
+    bulbs.push({ batch: i % 6 ? warm : cool, index: i % 6 ? w++ : c++, position });
   }
+  function setWave(height: number) {
+    for (const { position, batch, index } of bulbs) {
+      const wave = Math.max(0, 1 - Math.abs(position.y - height) / 1.7);
+      ornament.position.copy(position);
+      ornament.scale.setScalar(1 + wave * 1.8);
+      ornament.updateMatrix();
+      batch.setMatrixAt(index, ornament.matrix);
+    }
+    warm.instanceMatrix.needsUpdate = cool.instanceMatrix.needsUpdate = true;
+  }
+  setWave(-1);
 
   // Star topper.
   const shape = new Shape();
@@ -216,7 +235,7 @@ export function buildChristmasTree() {
   starLight.position.set(0, 7.4, 0);
   group.add(starLight);
 
-  return { group, star, bulbs };
+  return { group, star, setWave };
 }
 
 /* ————— Lantern-lit cabin ————— */

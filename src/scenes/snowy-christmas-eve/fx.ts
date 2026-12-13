@@ -151,8 +151,9 @@ export function createAurora(clock: FxClock, phase = 0) {
 export function createIcePond(useReflection = true) {
   const group = new Group();
   const material = new MeshBasicNodeMaterial();
-  if (useReflection) {
-    const reflection = reflector({ resolutionScale: 0.5, bounces: false });
+  const ice = new Mesh(new CircleGeometry(3.6, 48), material);
+  const reflection = useReflection ? reflector({ target: ice, resolutionScale: 0.5, bounces: false }) : null;
+  if (reflection) {
     const fresnel = normalView.z.abs().oneMinus().clamp(0, 1).pow(2.2).mul(0.72).add(0.2);
     const tint = mix(
       color('#0d1c2c'),
@@ -161,16 +162,14 @@ export function createIcePond(useReflection = true) {
     );
     const cracks = mx_noise_float(positionWorld.mul(2.2)).abs().oneMinus().clamp(0, 1).pow(85).mul(0.012);
     material.colorNode = mix(tint, reflection.rgb.mul(color('#9fb6cc')), fresnel).add(cracks);
-  } else {
-    // Reflection-free fallback for backends where planar capture is unreliable.
-    material.colorNode = mix(
+  }
+  const fallback = new MeshBasicNodeMaterial();
+  fallback.colorNode = mix(
       color('#101f30'),
       color('#22394f'),
       mx_noise_float(positionWorld.mul(1.4)).mul(0.5).add(0.5),
     );
-  }
-
-  const ice = new Mesh(new CircleGeometry(3.6, 48), material);
+  if (!reflection) ice.material = fallback;
   ice.rotation.x = -Math.PI / 2;
   ice.position.set(11, 0.03, 2.0);
   group.add(ice);
@@ -182,7 +181,17 @@ export function createIcePond(useReflection = true) {
   rim.rotation.x = -Math.PI / 2;
   rim.position.set(11, 0.035, 2.0);
   group.add(rim);
-  return group;
+  return {
+    group,
+    setEconomy(enabled: boolean) {
+      ice.material = reflection && !enabled ? material : fallback;
+    },
+    dispose() {
+      reflection?.dispose();
+      // The active material belongs to the scene graph.
+      (ice.material === material ? fallback : material).dispose();
+    },
+  };
 }
 
 /* ————— Chimney smoke: a dozen sprites with individual lifecycles ————— */

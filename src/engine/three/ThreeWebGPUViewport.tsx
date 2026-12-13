@@ -8,6 +8,7 @@ import {
 } from 'three/webgpu';
 import type { RenderBackend } from '@/engine/core/scene-context';
 import { DisposableBag } from '@/engine/core/disposable';
+import { monitor } from './metrics';
 import { disposeObject } from '@/engine/three/dispose';
 
 export interface ViewportContext {
@@ -107,6 +108,7 @@ export default function ThreeWebGPUViewport({
         const lost = () => fail('WebGL 上下文丢失，请重试。');
         canvas.addEventListener('webglcontextlost', lost);
         bag.onDispose(() => canvas.removeEventListener('webglcontextlost', lost));
+        const metrics = new URLSearchParams(location.search).has('stats') ? monitor(renderer, host, bag) : null;
         active = renderer.init();
         await active;
         active = undefined;
@@ -131,7 +133,9 @@ export default function ThreeWebGPUViewport({
 
         const handleResize = () => {
           if (!renderer || disposed) return;
+          metrics?.clear();
           const { clientWidth: width, clientHeight: height } = host;
+          if (!width || !height) return;
           renderer.setSize(width, height);
           controller.camera.aspect = width / height;
           controller.camera.updateProjectionMatrix();
@@ -145,8 +149,10 @@ export default function ThreeWebGPUViewport({
         let elapsed = 0;
         let announced = false;
         const renderFrame = async () => {
+          if (metrics) renderer?.info.reset();
           if (controller.render) await controller.render();
           else await renderer?.render(controller.scene, controller.camera);
+          if (!disposed) metrics?.frame();
           if (!disposed && !announced) {
             announced = true;
             callbacksRef.current.onReady();
@@ -171,7 +177,7 @@ export default function ThreeWebGPUViewport({
           // Account for skipped frames on slow devices without jumping after tab suspension.
           const dt = Math.max(0, Math.min((now - last) / 1000, 0.25));
           last = now;
-          if (announced && pausedRef.current) return;
+          if (announced && pausedRef.current) { metrics?.clear(); return; }
           void draw(pausedRef.current ? 0 : dt).catch(fail);
         };
         // Deterministic stepping for QA/recording and throttled embedded browsers.

@@ -4,9 +4,9 @@ export const meta: SceneMeta = {
   id: 'snowy-christmas-eve',
   title: 'Snowy Christmas Eve',
   titleZh: '雪夜圣诞',
-  category: 'Winter wonder vignette',
+  category: 'Interactive Christmas village',
   subtitle:
-    'A lantern-lit path, a breathing Christmas tree and a cabin with warm windows — a small world held together by falling snow.',
+    'Visit the winter market, open a gift beneath the tree and find a letter at the village post office.',
   poster: '/previews/snowy-christmas-eve.png',
   backgroundColor: '#0a1622',
   tags: ['Nature', 'Weather', 'Particles', 'Lights'],

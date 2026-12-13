@@ -16,7 +16,7 @@ export default function SnowyChristmasEveScene() {
   const [menu, setMenu] = useState<'views' | 'settings' | null>(null);
   const [notice, setNotice] = useState('');
   const [reduced, setReduced] = useState(() => matchMedia('(prefers-reduced-motion: reduce)').matches);
-  const [economy, setEconomy] = useState(false);
+  const [economy, setEconomy] = useState(() => new URLSearchParams(location.search).has('lite'));
   const state = useRef({ runtime, reduced, economy });
   state.current = { runtime, reduced, economy };
 
@@ -113,9 +113,9 @@ export default function SnowyChristmasEveScene() {
                 <button className="hud-button" disabled={runtime.paused} onClick={() => act('star')}><Star />点亮星星</button>
               </div>
             ) : <>
-              <p>{runtime.backend === 'webgpu' ? 'WebGPU · 辉光与冰面反射可用' : 'WebGL2 · 精简冰面与灯光'}</p>
+              <p>{runtime.backend === 'webgpu' ? 'WebGPU' : 'WebGL2'} · {economy ? '轻量画质' : '标准画质'}</p>
               <label className="flex items-center gap-2 pt-3"><input type="checkbox" checked={economy}
-                onChange={e => setEconomy(e.target.checked)} />轻量画质 · 减少雪花，关闭辉光</label>
+                onChange={e => setEconomy(e.target.checked)} />轻量画质 · 减少雪花，关闭辉光与反射</label>
               <label className="flex items-center gap-2 py-3"><input type="checkbox" checked={reduced}
                 onChange={e => setReduced(e.target.checked)} />减少动态效果，跳过开场</label>
               <p>拖动环视，滚轮或双指缩放。点星星、礼物、木屋或邮局探索。按 H 隐藏界面，按 R 重播。</p>

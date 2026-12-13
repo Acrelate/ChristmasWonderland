@@ -59,7 +59,7 @@ export function interactions(ctx: ViewportContext, camera: PerspectiveCamera, co
     pulse = burst = 0;
     sparks.visible = false;
     tree.star.material.emissiveIntensity = 2.6;
-    tree.bulbs.forEach(b => b.scale.setScalar(1));
+    tree.setWave(-1);
     cabin.windowMaterial.color.copy(cabinColor);
     village.postWindow.color.copy(postColor);
     hooks.onPanel(null);
@@ -192,10 +192,7 @@ export function interactions(ctx: ViewportContext, camera: PerspectiveCamera, co
     if (pulse > 0) {
       pulse = Math.max(0, pulse - dt / 2.1);
       tree.star.material.emissiveIntensity = 2.6 + pulse * 7;
-      for (const bulb of tree.bulbs) {
-        const wave = Math.max(0, 1 - Math.abs(bulb.position.y - (pulse * 10 - 1)) / 1.7);
-        bulb.scale.setScalar(1 + (hooks.reduced() ? 0 : wave * 1.8));
-      }
+      tree.setWave(hooks.reduced() ? -1 : pulse * 10 - 1);
     }
     burst = Math.max(0, burst - dt);
     sparks.visible = burst > 0;

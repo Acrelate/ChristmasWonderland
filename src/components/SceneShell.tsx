@@ -177,8 +177,8 @@ export default function SceneShell({ scene }: { scene: RegisteredScene }) {
 
             <div className="absolute inset-x-0 bottom-0 z-10 flex items-end justify-end gap-3 pointer-events-none p-4 sm:p-5">
               <div className="pointer-events-auto">
-                <button onClick={replay} className="hud-button hud-panel rounded-xl text-[12px]">
-                  <RotateCcw className="size-3.5" /> 重播开场
+                <button onClick={replay} aria-label="重播开场" className="hud-button hud-panel rounded-xl text-[12px] max-[375px]:!size-11">
+                  <RotateCcw className="size-3.5" /><span className="max-[375px]:hidden">重播开场</span>
                 </button>
               </div>
             </div>

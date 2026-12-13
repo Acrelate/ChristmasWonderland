@@ -1,29 +1,29 @@
-# Christmas Wonderland
+# Christmas Wonderland · 圣诞奇境小镇
 
-**Real-time worlds, rendered live.** A lantern-lit Christmas Eve, built entirely in code — every snowflake, pine needle and reflection is rendered live on your GPU. Nothing here is a video.
+[Open the village](https://acrelate.github.io/ChristmasWonderland/) · [Gallery](https://acrelate.github.io/ChristmasWonderland/#/gallery) · [V2 plan](docs/planning/christmas-wonderland-v2-plan.md) · [Local performance report](docs/planning/phase-5-validation.md)
 
-Inspired by [Vitrine](https://github.com/felixpy/vitrine), this project pairs a dark gallery with a flagship real-time 3D scene: **Snowy Christmas Eve · 雪夜圣诞**.
+![A winter evening at the plaza, captured in WebGPU](public/previews/snowy-christmas-eve.png)
 
-## The world
+The local V2 build opens straight into a real-time winter village. Follow the lanterns past the market and frozen pond, or skip the opening shot and orbit the plaza. The gallery remains at `#/gallery` and the original `#/scenes/snowy-christmas-eve` link still works. The public links reflect the last deployed version.
 
-- **A 7 m Christmas tree** — seven snowy tiers, a golden spiral garland, ruby/champagne/ice baubles, HDR fairy lights and a glowing star topper.
-- **A lantern-lit path** leading past warm stone lanterns to a timber cabin with mullioned glowing windows and drifting chimney smoke.
-- **Weather & sky** — 9,000 vertex-animated snowflakes, twinkling stars and two soft aurora ribbons.
-- **A frozen pond** with real planar reflection and subtle ice cracks.
-- **A cinematic dolly** (10 s: approach → orbit → pull-back), then free orbit. A blessing fades in at the end: *Merry Christmas · 但愿这个冬天，爱与好运同在。*
-- **A synthesized soundscape** — filtered-noise wind, an original music-box motif and an algorithmic "fresh snow" convolution reverb. No audio assets.
+## Explore
+
+- Click a gift to lift its lid and read a greeting. Click the star to send a wave of light down the tree.
+- Select the cabin or post office to brighten its windows. Use **探索** for keyboard-friendly access to the plaza, cabin, post office, market and pier. **返回** restores the saved view.
+- **截图** saves a PNG without the interface. **设置** offers a lighter rendering mode and reduced motion. Sound begins muted.
+- Standard WebGPU uses bloom, a half-resolution planar reflection and 9,000 falling snowflakes. WebGL2 uses direct rendering and procedural ice. Light mode also skips bloom and reflection, caps DPR at 1 and uses 3,500 flakes. Reduced motion skips camera flights and limits snow to 1,200 flakes.
 
 ## Tech stack
 
 - **Three.js 0.187 WebGPU + TSL** node materials (automatic **WebGL2 fallback**)
 - **React 19 + TypeScript + Vite 8 + Tailwind 4**, pnpm (Node ≥ 22)
 - **Web Audio** procedural soundscape
-- Zero runtime CDN dependencies; all geometry and textures are procedural.
+- The scene generates geometry, textures and audio locally. The interface can use Google Fonts.
 
 ## Run locally
 
 ```bash
-pnpm install
+pnpm install --frozen-lockfile
 pnpm dev        # http://localhost:5173
 ```
 
@@ -40,6 +40,7 @@ pnpm preview    # serve the production build
 | Input | Result |
 | --- | --- |
 | Drag / scroll | Orbit / zoom (hands over from the cinematic on first drag) |
+| `Esc` | Close a menu or greeting, or return from a viewpoint |
 | `Space` | Pause / resume |
 | `M` | Toggle the soundscape (starts muted, unlocks on your gesture) |
 | `F` | Fullscreen |
@@ -48,13 +49,17 @@ pnpm preview    # serve the production build
 
 ### Debug & QA URL parameters
 
+Place query flags before the hash, e.g. `?stats=1&webgl=1#/scenes/snowy-christmas-eve`. Omit a flag to disable it.
+
 | Parameter | Effect |
 | --- | --- |
+| `?lite=1` | Start in light mode without allocating bloom and reflection targets. |
+| `?stats=1` | Show local frame and resource counters in five-second windows. No telemetry is sent. |
 | `?webgl=1` | Force the WebGL2 backend (bloom post-processing is skipped there; AgX still applies) |
 | `?nopost=1` | Disable post-processing on any backend |
 | `?noice=1` | Replace the reflective pond with a plain ice material |
 
-`window.__STAGE__` exposes deterministic stepping for throttled embedded browsers and QA: `await __STAGE__.step(dt)` advances simulation time and renders one frame. Some in-app browsers freeze `requestAnimationFrame`; use stepping there instead of judging the live playback.
+Pause live playback before using the QA API. `await __STAGE__.setTime(5)` resets interactions and seeks the opening. `window.__STAGE__` exposes deterministic stepping for throttled embedded browsers and QA: `await __STAGE__.step(dt)` advances simulation time and renders one frame. Some in-app browsers freeze `requestAnimationFrame`; use stepping there instead of judging the live playback.
 
 ## Project structure
 
@@ -71,6 +76,8 @@ src/
     ├── meta.ts          # Gallery card metadata
     ├── index.tsx        # React adapter: viewport, sound, replay
     ├── scene.ts         # Assembly, lighting, cinematography, post-processing
+    ├── village.ts       # Building batches, market, pier and path coordinates
+    ├── interactions.ts  # Raycasting, camera flights and gift/star responses
     ├── geometry.ts      # Tree, cabin, lanterns, forest, terrain, mountains
     ├── textures.ts      # Seeded canvas textures (wood, windows, soft dots)
     └── fx.ts            # Snowfall, stars, aurora, ice reflection, chimney smoke

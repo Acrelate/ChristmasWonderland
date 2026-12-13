@@ -6,7 +6,7 @@ import {
   HemisphereLight,
   PCFShadowMap,
   PerspectiveCamera,
-  PostProcessing,
+  RenderPipeline,
   Scene,
   Sprite,
   SpriteNodeMaterial,
@@ -75,6 +75,10 @@ export function createSnowyChristmasScene(ctx: ViewportContext, hooks: Hooks): S
   const moon = new DirectionalLight('#b9d2f2', 0.6);
   moon.position.set(-18, 26, -12);
   moon.castShadow = true;
+  // Only fixed structures cast shadows. Moving lights, snowfall and gift lids do not.
+  moon.shadow.autoUpdate = false;
+  moon.shadow.needsUpdate = true;
+  bag.onDispose(() => moon.shadow.dispose());
   moon.shadow.mapSize.set(2048, 2048);
   moon.shadow.camera.left = -20;
   moon.shadow.camera.right = 20;
@@ -159,7 +163,8 @@ export function createSnowyChristmasScene(ctx: ViewportContext, hooks: Hooks): S
   auroraB.rotation.z = -0.1;
   scene.add(auroraB);
   const pond = createIcePond(ctx.isWebGPU && !new URLSearchParams(window.location.search).has('noice'));
-  scene.add(pond);
+  scene.add(pond.group);
+  bag.onDispose(pond.dispose);
   const smoke = createSmoke(chimneyTop, softDot);
   scene.add(smoke.group);
 
@@ -183,22 +188,30 @@ export function createSnowyChristmasScene(ctx: ViewportContext, hooks: Hooks): S
     controls.enabled = true;
     hooks.onCinematicEnd();
   };
-  const tour = interactions(ctx, camera, controls, tree, gifts, cabin, village, pond, shop, hooks, finishCinematic, () => cinematic);
+  const tour = interactions(ctx, camera, controls, tree, gifts, cabin, village, pond.group, shop, hooks, finishCinematic, () => cinematic);
   scene.add(tour.sparks);
   let capture: ((blob: Blob | null) => void) | undefined;
 
   /* ————— Post-processing: restrained bloom, AgX handles exposure ————— */
-  // PostProcessing's async pass chain is unreliable on the WebGL2 backend;
-  // that path renders directly (AgX still applies) and keeps all node materials.
   const usePost = ctx.isWebGPU && !new URLSearchParams(window.location.search).has('nopost');
   let economy = false;
-  const post = new PostProcessing(renderer);
-  const scenePass = pass(scene, camera);
-  const sceneColor = scenePass.getTextureNode();
-  // High threshold: only HDR emitters (bulbs, windows, star) may bloom.
-  const glow = bloom(sceneColor, 0.5, 0.45, 1.0);
-  post.outputNode = sceneColor.add(glow);
-  bag.onDispose(() => post.dispose());
+  function createPipeline() {
+    const post = new RenderPipeline(renderer);
+    const scenePass = pass(scene, camera);
+    const sceneColor = scenePass.getTextureNode();
+    const glow = bloom(sceneColor, 0.5, 0.45, 1.0);
+    post.outputNode = sceneColor.add(glow);
+    return {
+      render: () => post.render(),
+      dispose() {
+        post.dispose();
+        glow.dispose();
+        scenePass.dispose();
+      },
+    };
+  }
+  let post: ReturnType<typeof createPipeline> | undefined;
+  bag.onDispose(() => post?.dispose());
 
   return {
     scene,
@@ -224,6 +237,7 @@ export function createSnowyChristmasScene(ctx: ViewportContext, hooks: Hooks): S
       if (hooks.reduced() && cinematic) tour.act('skip');
       if (economy !== hooks.economy()) {
         economy = hooks.economy();
+        pond.setEconomy(economy);
         renderer.setPixelRatio(Math.min(window.devicePixelRatio, economy ? 1 : 1.75));
       }
       snowfall.geometry.instanceCount = hooks.reduced() ? 1200 : economy ? 3500 : 9000;
@@ -244,9 +258,15 @@ export function createSnowyChristmasScene(ctx: ViewportContext, hooks: Hooks): S
         if (cinematicT >= CINEMATIC_END) finishCinematic();
       } else tour.update(dt);
     },
-    async render() {
-      if (usePost && !economy) await post.renderAsync();
-      else renderer.render(scene, camera);
+    render() {
+      if (usePost && !economy) {
+        post ??= createPipeline();
+        post.render();
+      } else {
+        post?.dispose();
+        post = undefined;
+        renderer.render(scene, camera);
+      }
       if (capture) {
         const done = capture;
         capture = undefined;
