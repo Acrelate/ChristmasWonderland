@@ -1,5 +1,6 @@
+import { Link, useLocation } from 'react-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Camera, Compass, Settings2, X, ArrowLeft, Star, Gift, SkipForward } from 'lucide-react';
+import { House, ChevronRight, Camera, Compass, Settings2, X, ArrowLeft, Star, Gift, SkipForward } from 'lucide-react';
 import { views, type Action, type Place } from './interactions';
 import ThreeWebGPUViewport, {
   type ViewportContext,
@@ -10,8 +11,11 @@ import { createSnowyChristmasScene, type SnowyEveHandle } from './scene';
 
 export default function SnowyChristmasEveScene() {
   const runtime = useSceneRuntime();
+  const { state: navigation } = useLocation();
+  const returning = useRef(Boolean(navigation?.fromParlour));
   const soundRef = useRef<SoundscapeController | null>(null);
   const handleRef = useRef<SnowyEveHandle | null>(null);
+  const [stop, setStop] = useState(0);
   const [panel, setPanel] = useState<Place | 'gift' | null>(null);
   const [menu, setMenu] = useState<'views' | 'settings' | null>(null);
   const [notice, setNotice] = useState('');
@@ -23,6 +27,7 @@ export default function SnowyChristmasEveScene() {
   const setup = useCallback((ctx: ViewportContext) => {
     const handle = createSnowyChristmasScene(ctx, {
       onCinematicEnd: () => state.current.runtime.setCinematicEnded(true),
+      onStop: setStop,
       onPanel: key => { setPanel(key); setMenu(null); },
       paused: () => state.current.runtime.paused,
       economy: () => state.current.economy,
@@ -30,6 +35,7 @@ export default function SnowyChristmasEveScene() {
       chime: () => soundRef.current?.chime(),
     });
     handleRef.current = handle;
+    if (returning.current) handle.act('skip');
     return handle;
   }, []);
 
@@ -54,7 +60,7 @@ export default function SnowyChristmasEveScene() {
   }, [runtime.muted]);
 
   useEffect(() => {
-    handleRef.current?.replay();
+    if (runtime.replayToken) handleRef.current?.replay();
   }, [runtime.replayToken]);
 
   useEffect(() => {
@@ -129,11 +135,19 @@ export default function SnowyChristmasEveScene() {
               </button>
             </header>
             <p>{panel === 'gift' ? '但愿这个冬天，爱与好运同在。祝眉目舒展，顺问冬安。' : views[panel][1]}</p>
+            {panel === 'market' && <button className="hud-button" onClick={() => act('stalls')}>走进摊街<ChevronRight /></button>}
+            {panel === 'stalls' && <div className="flex items-center justify-between">
+              <button className="hud-button" disabled={!stop || runtime.paused} onClick={() => act('reverse')}>后退</button>
+              <span>{stop + 1} / 6</span>
+              <button className="hud-button" disabled={stop === 5 || runtime.paused} onClick={() => act('forward')}>前进</button>
+            </div>}
+            {panel === 'cabin' && <Link className="room-link" to="/parlour"><House />进入壁炉小屋<ChevronRight /></Link>}
           </section>
         )}
-        <div className="hud-panel flex items-center rounded-xl p-1">
+        <div className="town-dock hud-panel flex items-center">
+          <Link className="room-link" to="/parlour" title="松影平安夜 · xuxufei12"><House />壁炉小屋<ChevronRight /></Link>
           {!runtime.cinematicEnded &&
-            <button className="hud-button" disabled={runtime.paused} onClick={() => act('skip')}><SkipForward />跳过</button>}
+            <button className="hud-button" disabled={runtime.paused} aria-label="跳过" onClick={() => act('skip')}><SkipForward /><span>跳过</span></button>}
           <button className="hud-button" aria-expanded={menu === 'views'} onClick={() => setMenu(menu === 'views' ? null : 'views')}>
             <Compass />探索
           </button>

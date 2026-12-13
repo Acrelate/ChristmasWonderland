@@ -5,6 +5,7 @@ import {
   FogExp2,
   HemisphereLight,
   PCFShadowMap,
+  PointLight,
   PerspectiveCamera,
   RenderPipeline,
   Scene,
@@ -32,6 +33,7 @@ import {
   createAurora,
   createFxClock,
   createIcePond,
+  createLampGlows,
   createSmoke,
   createSnowfall,
   createStars,
@@ -39,7 +41,7 @@ import {
 import { buildVillage } from './village';
 import { makeSoftCircleTexture, makeWindowTexture, makeWoodTexture } from './textures';
 
-import { interactions, type Action, type Hooks } from './interactions';
+import { interactions, views, type Action, type Hooks } from './interactions';
 
 export interface SnowyEveHandle extends SceneController {
   act: (action: Action) => void;
@@ -49,11 +51,10 @@ export interface SnowyEveHandle extends SceneController {
 
 const CINEMATIC_END = 10;
 const SHOTS = [
-  { t: 0, pos: new Vector3(5, 15, 29), target: new Vector3(0, 3.6, 0) },
-  { t: 3.6, pos: new Vector3(0, 3.5, 17), target: new Vector3(0, 4.0, 0) },
-  { t: 7.0, pos: new Vector3(-3.8, 3.2, 15), target: new Vector3(0, 3.5, 0) },
-  { t: 8.6, pos: new Vector3(-2, 5.2, 16), target: new Vector3(-4, 2.8, -2) },
-  { t: CINEMATIC_END, pos: new Vector3(0.6, 8.5, 22.5), target: new Vector3(0, 3.5, 0) },
+  { t: 0, pos: new Vector3(9, 32, 52), target: new Vector3(-3, 1, -4) },
+  { t: 4, pos: new Vector3(4, 12, 32), target: new Vector3(-3, 4, 0) },
+  { t: 7, pos: new Vector3(-3, 4, 21), target: new Vector3(0, 5.3, 0) },
+  { t: CINEMATIC_END, pos: new Vector3(...views.plaza[2]), target: new Vector3(...views.plaza[3]) },
 ];
 
 const easeInOut = (t: number) => -(Math.cos(Math.PI * t) - 1) / 2;
@@ -62,7 +63,7 @@ export function createSnowyChristmasScene(ctx: ViewportContext, hooks: Hooks): S
   const { renderer, bag } = ctx;
   const scene = new Scene();
   scene.background = new Color('#050a13');
-  scene.fog = new FogExp2('#0a1420', 0.02);
+  scene.fog = new FogExp2('#142038', 0.012);
 
   const camera = new PerspectiveCamera(34, ctx.width / ctx.height, 0.2, 400);
   camera.position.copy(SHOTS[0].pos);
@@ -73,48 +74,52 @@ export function createSnowyChristmasScene(ctx: ViewportContext, hooks: Hooks): S
 
   /* ————— Lighting: cool moonlight, warm practicals ————— */
   const moon = new DirectionalLight('#b9d2f2', 0.6);
-  moon.position.set(-18, 26, -12);
+  moon.position.set(-32, 51, -24);
   moon.castShadow = true;
   // Only fixed structures cast shadows. Moving lights, snowfall and gift lids do not.
   moon.shadow.autoUpdate = false;
   moon.shadow.needsUpdate = true;
   bag.onDispose(() => moon.shadow.dispose());
   moon.shadow.mapSize.set(2048, 2048);
-  moon.shadow.camera.left = -20;
-  moon.shadow.camera.right = 20;
-  moon.shadow.camera.top = 20;
-  moon.shadow.camera.bottom = -20;
+  moon.shadow.camera.left = -37;
+  moon.shadow.camera.right = 37;
+  moon.shadow.camera.top = 37;
+  moon.shadow.camera.bottom = -37;
   moon.shadow.camera.near = 1;
-  moon.shadow.camera.far = 90;
+  moon.shadow.camera.far = 125;
   moon.shadow.bias = -0.0005;
   scene.add(moon);
-  scene.add(new HemisphereLight('#abc8ef', '#614741', 0.72));
+  scene.add(new HemisphereLight('#95b4e2', '#75422a', 0.81));
 
   /* ————— World assembly ————— */
   scene.add(buildTerrain());
   scene.add(buildPath());
 
   const tree = buildChristmasTree();
+  const treeScale = 1.55;
+  tree.group.scale.setScalar(treeScale);
   scene.add(tree.group);
+  const hearth = new PointLight('#ffac51', 28, 10, 2);
+  hearth.position.set(0, 2, 4.4);
+  scene.add(hearth);
 
   const wood = makeWoodTexture(), glass = makeWindowTexture();
-  const village = buildVillage(wood, glass);
+  const softDot = makeSoftCircleTexture();
+  const village = buildVillage(wood, glass, softDot);
   scene.add(village.group);
   const shop = buildShop(wood, glass);
-  shop.position.set(7.3, 0, -4.4);
+  shop.position.set(18, 0, -8);
   shop.rotation.y = -0.76;
   scene.add(shop);
   const cabin = buildCabin(wood, glass);
-  cabin.group.position.set(-7.6, heightAt(-7.6, -4.2), -4.2);
+  cabin.group.position.set(-11, 0, -14);
   cabin.group.rotation.y = 0.55;
   scene.add(cabin.group);
   cabin.group.updateMatrixWorld(true);
   const chimneyTop = cabin.chimneyLocal.clone().applyMatrix4(cabin.group.matrixWorld);
 
   for (const [x, z] of [
-    [1.9, 9.8],
-    [-1.7, 6.4],
-    [-4.9, 4.2], [4.9, 4.2], [1.1, -8.1],
+    [-4, 16], [4, 16], [-9, 9], [9, 9], [8, -14],
   ]) {
     const lantern = buildLantern();
     lantern.position.set(x, heightAt(x, z), z);
@@ -122,14 +127,18 @@ export function createSnowyChristmasScene(ctx: ViewportContext, hooks: Hooks): S
   }
 
   const giftSpecs: Array<[number, number, number, string]> = [
-    [-0.9, 1.5, 0.55, '#9b3038'],
-    [0.9, 1.1, 0.45, '#164c42'],
-    [0.2, 1.95, 0.35, '#c69a52'],
-    [-1.35, 0.4, 0.4, '#294b68'],
+    [-0.95, 2.02, 0.72, '#9b3038'],
+    [1.14, 1.91, 0.61, '#164c42'],
+    [0.17, 2.45, 0.5, '#c69a52'],
+    [-1.83, 1.43, 0.52, '#294b68'],
+    [1.91, 1.2, 0.74, '#922534'],
+    [-0.43, 2.76, 0.39, '#275740'],
+    [1.56, 2.28, 0.32, '#c59443'],
   ];
   const gifts = giftSpecs.map(([x, z, size, tint]) => {
     const gift = buildGift(size, tint);
-    gift.group.position.set(x, heightAt(x, z), z);
+    gift.group.position.set(x * treeScale, 0, z * treeScale);
+    gift.group.scale.setScalar(1.28);
     gift.group.rotation.y = heightAt(x, z * 3.1) * 8;
     scene.add(gift.group);
     return gift;
@@ -140,7 +149,7 @@ export function createSnowyChristmasScene(ctx: ViewportContext, hooks: Hooks): S
 
   /* ————— FX ————— */
   const clock = createFxClock();
-  const softDot = makeSoftCircleTexture();
+  scene.add(createLampGlows(tree.lights.map(p => p.clone().multiplyScalar(treeScale)), softDot, clock));
   const starGlowMaterial = new SpriteNodeMaterial({
     map: softDot,
     transparent: true,
@@ -150,7 +159,7 @@ export function createSnowyChristmasScene(ctx: ViewportContext, hooks: Hooks): S
   starGlowMaterial.color = new Color('#ffd9a0');
   starGlowMaterial.opacity = 0.35;
   const starGlow = new Sprite(starGlowMaterial);
-  starGlow.position.set(0, 7.4, 0);
+  starGlow.position.set(0, 7.4 * treeScale, 0);
   starGlow.scale.set(1.6, 1.6, 1);
   scene.add(starGlow);
   const snowfall = createSnowfall(clock, softDot);
@@ -174,8 +183,8 @@ export function createSnowyChristmasScene(ctx: ViewportContext, hooks: Hooks): S
   controls.enableDamping = true;
   controls.dampingFactor = 0.055;
   controls.minDistance = 6;
-  controls.maxDistance = 46;
-  controls.maxPolarAngle = Math.PI * 0.49;
+  controls.maxDistance = 76;
+  controls.maxPolarAngle = Math.PI * 0.499;
   controls.enablePan = false;
   controls.enabled = false;
   bag.onDispose(() => controls.dispose());
@@ -275,7 +284,7 @@ export function createSnowyChristmasScene(ctx: ViewportContext, hooks: Hooks): S
     },
     resize(width, height) {
       const aspect = width / height;
-      camera.fov = aspect < 0.9 ? 48 : aspect < 1.4 ? 40 : 34;
+      camera.fov = aspect < 0.9 ? 65 : aspect < 1.4 ? 52 : 43;
       camera.updateProjectionMatrix();
     },
   };

@@ -46,7 +46,7 @@ export const createFxClock = (): FxClock => ({ time: createTimeUniform() });
 
 export function createSnowfall(clock: FxClock, softDot: Texture, count = 9000) {
   const rng = mulberry32(1224);
-  const AREA = 46;
+  const AREA = 70;
   const HEIGHT = 26;
   const seeds = new Float32Array(count * 4);
   for (let i = 0; i < count; i++) {
@@ -68,6 +68,22 @@ function billboardGeometry(count: number) {
   geometry.setAttribute('uv', plane.attributes.uv);
   geometry.instanceCount = count;
   return geometry;
+}
+
+/** One soft amber aura per fairy light, including on the direct WebGL path. */
+export function createLampGlows(lamps: Vector3[], softDot: Texture, clock: FxClock) {
+  const geometry = billboardGeometry(lamps.length);
+  geometry.setAttribute('aLamp', new InstancedBufferAttribute(new Float32Array(lamps.flatMap(p => p.toArray())), 3));
+  const center = attribute('aLamp', 'vec3') as unknown as ReturnType<typeof vec3>;
+  const material = new SpriteNodeMaterial({ transparent: true, depthWrite: false, blending: AdditiveBlending, map: softDot });
+  material.positionNode = center;
+  material.scaleNode = vec2(0.31);
+  material.colorNode = color('#ffad49');
+  const shimmer = sin(center.y.mul(18).add(clock.time.mul(1.8))).mul(0.11).add(0.39);
+  material.opacityNode = texture(softDot, uv()).a.pow(2).mul(shimmer);
+  const mesh = new Mesh(geometry, material);
+  mesh.frustumCulled = false;
+  return mesh;
 }
 
 function snowMesh(geometry: InstancedBufferGeometry, clock: FxClock, softDot: Texture, HEIGHT: number) {
@@ -151,7 +167,7 @@ export function createAurora(clock: FxClock, phase = 0) {
 export function createIcePond(useReflection = true) {
   const group = new Group();
   const material = new MeshBasicNodeMaterial();
-  const ice = new Mesh(new CircleGeometry(3.6, 48), material);
+  const ice = new Mesh(new CircleGeometry(7.6, 64), material);
   const reflection = useReflection ? reflector({ target: ice, resolutionScale: 0.5, bounces: false }) : null;
   if (reflection) {
     const fresnel = normalView.z.abs().oneMinus().clamp(0, 1).pow(2.2).mul(0.72).add(0.2);
@@ -171,15 +187,15 @@ export function createIcePond(useReflection = true) {
     );
   if (!reflection) ice.material = fallback;
   ice.rotation.x = -Math.PI / 2;
-  ice.position.set(11, 0.03, 2.0);
+  ice.position.set(24, 0.03, 3.0);
   group.add(ice);
 
   const rim = new Mesh(
-    new RingGeometry(3.55, 4.0, 48),
+    new RingGeometry(7.55, 8.0, 64),
     new MeshStandardNodeMaterial({ color: new Color('#aebfd4'), roughness: 0.95 }),
   );
   rim.rotation.x = -Math.PI / 2;
-  rim.position.set(11, 0.035, 2.0);
+  rim.position.set(24, 0.035, 3.0);
   group.add(rim);
   return {
     group,

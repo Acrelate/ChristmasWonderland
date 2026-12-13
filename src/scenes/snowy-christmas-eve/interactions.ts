@@ -5,15 +5,18 @@ import type { buildCabin, buildChristmasTree, buildGift } from './geometry';
 import type { buildVillage } from './village';
 
 export const views = {
-  plaza: ['中央广场', '沿环道转一圈，找找树下的四份礼物。', [0.6, 8.5, 22.5], [0, 3.5, 0]],
-  cabin: ['灯火木屋', '炉火还旺，门前的雪刚刚扫过。愿你回家的路上，总有一盏灯。', [-4, 2.8, 1.9], [-7.6, 1.7, -4.2]],
-  post: ['圣诞邮局', '来自北方的一封信：愿你在新的一年，常常收到惦念，也记得回信。', [2, 3.3, -4], [4, 2.8, -11.6]],
-  market: ['冬夜集市', '松枝、金铃和手作彩球，今晚的小摊还没打烊。', [-1, 2.7, 5], [-8.6, 1.3, 1.5]],
-  lake: ['冰湖栈桥', '沿木桥走到灯光尽头，看雪落在冰面上。', [4, 3.3, 4], [11, 0.3, 2]],
+  plaza: ['中央广场', '沿双环石道散步，树下藏着七份礼物。', [0, 9, 27], [0, 4, 0]],
+  skyline: ['小镇全景', '西边是灯火集市，北面是邮政钟楼，冰湖在东边。', [4, 43, 54], [0, 0, -3]],
+  cabin: ['灯火木屋', '炉火还旺，门前的雪刚刚扫过。愿你回家的路上，总有一盏灯。', [-7, 2.8, -7], [-11, 1.7, -14]],
+  post: ['圣诞邮局', '钟楼下的红邮筒还在等今晚最后一封信。', [7, 6.8, 5.8], [12, 7.4, -23]],
+  market: ['冬夜集市', '沿灯串走进市集，看看两边的松树、糖果和手作彩球。', [-21, 2.7, 21], [-21, 1.45, 1]],
+  stalls: ['摊街漫游', '在摊位之间停一停，拖动环顾四周。', [-21, 1.72, 9], [-21, 1.53, 2]],
+  lake: ['冰湖栈桥', '沿木桥走到灯光尽头，看雪落在冰面上。', [11, 4.2, 1], [20, 0.95, 3]],
 } as const;
 export type Place = keyof typeof views;
-export type Action = Place | 'gift' | 'star' | 'back' | 'skip';
+export type Action = Place | 'forward' | 'reverse' | 'gift' | 'star' | 'back' | 'skip';
 export interface Hooks {
+  onStop: (stop: number) => void;
   onCinematicEnd: () => void;
   onPanel: (key: Place | 'gift' | null) => void;
   chime: () => void;
@@ -29,9 +32,10 @@ export function interactions(ctx: ViewportContext, camera: PerspectiveCamera, co
   const snapshot = () => ({ pos: camera.position.clone(), target: controls.target.clone() });
   type Pose = ReturnType<typeof snapshot>;
   let saved: Pose | undefined;
-  let flight: { from: Pose; to: Pose; time: number } | undefined;
+  let flight: { from: Pose; to: Pose; time: number; walking?: boolean } | undefined;
   let gift: typeof gifts[number] | undefined;
   let pulse = 0;
+  let stop = 0;
   let selected: Place | undefined;
   const sparks = new Group();
   const dot = new SphereGeometry(0.026, 6, 4);
@@ -46,7 +50,7 @@ export function interactions(ctx: ViewportContext, camera: PerspectiveCamera, co
     hooks.chime();
   }
   const cabinBright = cabin.windowMaterial.color.clone().multiplyScalar(3);
-  const postBright = village.postWindow.color.clone().multiplyScalar(3);
+  const postBright = village.postWindow.color.clone().multiplyScalar(1.25);
   const cabinColor = cabin.windowMaterial.color.clone();
   const postColor = village.postWindow.color.clone();
   function closeGift() {
@@ -81,13 +85,13 @@ export function interactions(ctx: ViewportContext, camera: PerspectiveCamera, co
     if (action === 'star') {
       if (pulse > 0) return;
       pulse = 1;
-      sparkle(tree.star.position);
+      sparkle(tree.star.getWorldPosition(new Vector3()));
       return;
     }
     if (action === 'gift') {
       if (gift) return;
       gift = box;
-      sparkle(box.group.position.clone().add(new Vector3(0, box.hinge.position.y, 0)));
+      sparkle(box.group.position.clone().add(new Vector3(0, box.hinge.position.y * box.group.scale.y, 0)));
       hooks.onPanel('gift');
       return;
     }
@@ -98,6 +102,18 @@ export function interactions(ctx: ViewportContext, camera: PerspectiveCamera, co
         return;
       }
     }
+    if (action === 'forward' || action === 'reverse') {
+      if (selected !== 'stalls') return;
+      stop = Math.max(0, Math.min(5, stop + (action === 'forward' ? 1 : -1)));
+      hooks.onStop(stop);
+      const z = 9 - stop * 3.5;
+      controls.enabled = false;
+      flight = {
+        from: snapshot(), time: 0, walking: true,
+        to: { pos: new Vector3(-21, 1.72, z), target: new Vector3(-21, 1.53, z - 7) },
+      };
+      return;
+    }
     let to: Pose;
     if (action === 'back') {
       if (!saved) return;
@@ -106,6 +122,8 @@ export function interactions(ctx: ViewportContext, camera: PerspectiveCamera, co
     } else {
       if (selected === action) { hooks.onPanel(selected); return; }
       saved ??= snapshot();
+      stop = 0;
+      hooks.onStop(stop);
       selected = action;
       const [, , pos, target] = views[action];
       to = { pos: new Vector3(...pos), target: new Vector3(...target) };
@@ -173,11 +191,11 @@ export function interactions(ctx: ViewportContext, camera: PerspectiveCamera, co
   function update(dt: number) {
     if (flight) {
       const { from, to } = flight;
-      flight.time = hooks.reduced() ? 1 : Math.min(1, flight.time + dt / 2.2);
+      flight.time = hooks.reduced() ? 1 : Math.min(1, flight.time + dt / (flight.walking ? 1.25 : 2.2));
       const t = (1 - Math.cos(Math.PI * flight.time)) / 2;
       camera.position.lerpVectors(from.pos, to.pos, t);
       // Rise over the tree and rooftops before descending into the next lane.
-      camera.position.y += Math.sin(Math.PI * t) * Math.min(9, from.pos.distanceTo(to.pos) * 0.58);
+      if (!flight.walking) camera.position.y += Math.sin(Math.PI * t) * Math.min(16, from.pos.distanceTo(to.pos) * 0.58);
       controls.target.lerpVectors(from.target, to.target, t);
       camera.lookAt(controls.target);
       if (flight.time === 1) {

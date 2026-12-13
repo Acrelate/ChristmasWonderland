@@ -6,6 +6,10 @@
 
 The local V2 build opens straight into a real-time winter village. Follow the lanterns past the market and frozen pond, or skip the opening shot and orbit the plaza. The gallery remains at `#/gallery` and the original `#/scenes/snowy-christmas-eve` link still works. The public links reflect the last deployed version.
 
+## Fireside room · 松影平安夜
+
+**壁炉小屋** in the dock or the cabin card opens `#/parlour`. This route loads [xuxufei12’s live Christmas Parlour](https://xuxufei12.github.io/christmas-parlour/) in an isolated cross-origin frame only on request. [Upstream project](https://github.com/xuxufei12/christmas-parlour). Its code and artwork are hosted by the author and are outside this repository’s MIT license. Network access is required. Use **原站打开** if embedding, browser storage or file downloads are restricted.
+
 ## Explore
 
 - Click a gift to lift its lid and read a greeting. Click the star to send a wave of light down the tree.

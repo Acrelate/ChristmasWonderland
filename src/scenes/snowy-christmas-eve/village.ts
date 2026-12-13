@@ -1,20 +1,23 @@
 import {
-  BoxGeometry, Color, ConeGeometry, ExtrudeGeometry, Group, InstancedMesh,
+  AdditiveBlending, BoxGeometry, CanvasTexture, PlaneGeometry, CylinderGeometry, SRGBColorSpace, Color, ConeGeometry, ExtrudeGeometry, Group, InstancedMesh,
   Matrix4, MeshBasicNodeMaterial, MeshStandardNodeMaterial, Object3D, Shape, SphereGeometry,
   type BufferGeometry, type Material, type Texture,
 } from 'three/webgpu';
 
 // World-space centre lines, shared with the ground shader. Keep paths clear of the lake.
 export const lanes = [
-  [-4, -2, -6.6, -2.7], [4, -2, 6, -3],
-  [0, -5, 0, -9], [-9, -9, 0, -9], [-4.5, -9, -4.5, -10.6], [0, -9, 3.8, -9.4],
-  [-5, 0, -6.2, 4.6], [-6.2, 4.6, -3, 8], [-3, 8, 3.5, 8],
-  [3.5, 8, 6, 5], [6, 5, 7.6, 2], [4.6, 1.4, 7.6, 2],
+  [-10, -6, -11, -14], [-14, 0, -21, 0], [-21, -13, -21, 13],
+  [-21, 13, -10, 10], [6, -10, 11, -21], [-16, -17, 8, -17],
+  [11, 2, 18, 3], [10, -6, 18, -8], [-17, 18, 18, 18],
 ] as const;
 
-export function buildVillage(wood: Texture, glass: Texture) {
+export function buildVillage(wood: Texture, glass: Texture, softDot: Texture) {
   const result = new Group();
   const cube = new BoxGeometry();
+  // Soft contact shadows and lamplight pools share two instanced draws.
+  const patch = new PlaneGeometry().rotateX(-Math.PI / 2);
+  const shade = new MeshBasicNodeMaterial({ map: softDot, color: '#080b18', transparent: true, opacity: 0.68, depthWrite: false });
+  const spill = new MeshBasicNodeMaterial({ map: softDot, color: '#ff953c', transparent: true, opacity: 0.34, depthWrite: false, blending: AdditiveBlending });
   const sphere = new SphereGeometry(0.5, 10, 8);
   const spire = new ConeGeometry(0.72, 1, 4).rotateY(Math.PI / 4);
   const triangle = new Shape();
@@ -77,6 +80,7 @@ export function buildVillage(wood: Texture, glass: Texture) {
   }
   function house(x: number, z: number, yaw: number, eave: number, mat: Material, side: number) {
     site(x, z, yaw);
+    add(shade, 0, 0.025, 0, 8, 1, 7, 0, patch);
     add(mat, 0, eave / 2 - 0.05, 0, 4, eave + 0.1, 3.2);
     roof(4, 3.2, eave, side > 0 ? 1.6 : 2.1, mat);
     add(frame, 0, 0.92, 1.65, 0.91, 1.84, 0.14);
@@ -91,33 +95,124 @@ export function buildVillage(wood: Texture, glass: Texture) {
     windowBox(0, eave + 0.35, 1.63, 0.68);
     lights(3.8, eave - 0.1, 1.82, 0.23);
   }
-  house(-9.9, -11, 0.35, 2.6, spruce, 1);
-  house(-4.9, -12.3, 0.17, 3.2, timber, -1);
-
-  // Post office: a lantern tower, a sealed letter over the entrance and a roadside box.
-  destination = 'post';
-  site(4, -11.8, -0.23);
-  add(red, 0, 1.46, 0, 4.5, 3.1, 3.3);
-  roof(4.5, 3.3, 3, 1.4, red);
-  add(spruce, 0, 2.28, 1.44, 1.73, 4.62, 1.52);
-  add(timber, 0, 1, 2.25, 1.04, 2, 0.14);
-  for (const sign of [-1, 1]) {
-    windowBox(sign * 1.53, 1.46, 1.7, 0.89);
-    add(cream, sign * 0.78, 2.29, 2.23, 0.12, 4.58, 0.12);
+  const brick = paint('#9d4337'), gold = paint('#c39149'), slate = paint('#394759');
+  const finishes = [brick, spruce, timber, slate, red, cream];
+  // Terraced streets enclose the square. Each plot has a shop and upper flats.
+  function terrace(x: number, z: number, yaw: number, i: number) {
+    const h = 5.8 + i % 3 * 1.25;
+    house(x, z, yaw, h, finishes[i % finishes.length], i % 2 ? -1 : 1);
+    for (const side of [-1, 1]) {
+      for (let y = 3.75; y < h - 0.45; y += 2.4) {
+        windowBox(side * 0.98, y, 1.64, 1.05);
+        add(frame, side * 0.98, y, 1.78, 0.06, 1.1, 0.06);
+      }
+      add(spruce, side * 1.18, 2.03, 1.96, 1.45, 0.13, 0.88, 0, cube, 0.32);
+    }
+    add(cream, 0, 2.65, 1.63, 4.1, 0.17, 0.22);
   }
-  add(cream, 0, 2.92, 2.26, 1.22, 0.76, 0.09);
-  for (const sign of [-1, 1]) add(red, sign * 0.29, 3.02, 2.32, 0.68, 0.055, 0.04, sign * 0.56);
-  add(red, 0, 2.82, 2.36, 0.22, 0.22, 0.08, 0, sphere);
-  windowBox(0, 4.03, 2.24, 0.69);
-  add(copper, 0, 5.49, 1.44, 2.32, 1.94, 2.32, 0, spire);
-  add(snow, 0, 5.78, 1.44, 1.96, 1.65, 1.96, 0, spire);
-  add(light, 0, 6.62, 1.44, 0.22, 0.22, 0.22, 0, sphere);
-  add(red, 1.4, 0.62, 2.67, 0.52, 1.25, 0.52);
-  add(frame, 1.4, 0.95, 2.95, 0.34, 0.09, 0.04);
-  add(snow, 1.4, 1.26, 2.67, 0.6, 0.12, 0.6);
+  for (let i = 0; i < 10; i++) {
+    terrace(-25 + 4.65 * i, -31, 0, i + 3);
+    terrace(-31, -22 + 4.65 * i, Math.PI / 2, i + 1);
+    terrace(34, -21 + 4.65 * i, -Math.PI / 2, i + 4);
+    if (i < 4) {
+      terrace(-18 + i * 4.65, -21, 0, i);
+      terrace(-25 + i * 4.65, 23, Math.PI, i + 2);
+      terrace(11 + i * 4.65, 23, Math.PI, i + 4);
+    }
+  }
+  terrace(-5.7, -17, 0.2, 4);
+  terrace(17, 14, -2.1, 6);
+  terrace(23, -13, -0.85, 7);
+  terrace(-24, -16, 0.56, 8);
+
+  // Clock and enamel signs are drawn locally, including at low graphics settings.
+  function sign(label: string, x: number, y: number, z: number, w: number, h: number) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 768;
+    canvas.height = Math.round(768 * h / w);
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = '#0c3532';
+    ctx.fillRect(0, 0, 768, canvas.height);
+    ctx.strokeStyle = ctx.fillStyle = '#ffda92';
+    ctx.lineWidth = 5;
+    ctx.strokeRect(8, 8, 752, canvas.height - 16);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = 'bold ' + Math.round(canvas.height * 0.62) + 'px Georgia, serif';
+    ctx.fillText(label, 384, canvas.height * 0.54, 700);
+    const map = new CanvasTexture(canvas);
+    map.colorSpace = SRGBColorSpace;
+    add(new MeshBasicNodeMaterial({ map }), x, y, z, w, h, 0.075);
+  }
+  destination = 'post';
+  site(12, -23, -0.42);
+  add(spill, 0, 0.03, 7.6, 11, 1, 7, 0, patch);
+  add(brick, 0, 3.4, 0, 18, 6.9, 6);
+  add(slate, 0, 0.38, 0, 18.3, 0.8, 6.2);
+  for (const side of [-1, 1]) {
+    add(copper, 0, 7.7, side * 1.6, 18.6, 0.3, 3.9, 0, cube, side * 0.5);
+    add(snow, 0, 7.9, side * 1.6, 18.7, 0.19, 3.95, 0, cube, side * 0.5);
+    for (let i = 0; i < 3; i++) {
+      const x = side * (3.6 + 2.07 * i);
+      for (const y of [1.98, 5.1]) {
+        windowBox(x, y, 3.05, 1.32);
+        add(frame, x, y, 3.18, 0.07, 1.32, 0.06);
+        add(frame, x, y + 0.28, 3.18, 1.32, 0.065, 0.06);
+        add(cream, x, y + 0.8, 3.11, 1.65, 0.16, 0.28);
+      }
+    }
+    for (const x of [2.44, 8.78]) add(cream, side * x, 3.5, 3.1, 0.33, 6.8, 0.37);
+    for (const z of [-1.8, 0, 1.8]) for (const y of [2, 5]) {
+      add(frame, side * 9, y, z, 0.16, 1.7, 1.28);
+      add(postWindow, side * 9.1, y, z, 0.05, 1.5, 1.12);
+    }
+  }
+  for (const y of [3.55, 6.7]) add(cream, 0, y, 3.1, 18.4, 0.24, 0.42);
+  trimEaves(18, 6.56, 3.39);
+  add(brick, 0, 5.5, 2.6, 4.6, 11, 4.2);
+  for (const y of [4.4, 7.6, 10.94]) {
+    add(cream, 0, y, 2.6, 5, 0.26, 4.7);
+    add(snow, 0, y + 0.18, 2.6, 5.1, 0.13, 4.77);
+  }
+  for (const side of [-1, 1]) {
+    add(cream, side * 2.08, 5.5, 4.73, 0.28, 11, 0.25);
+    add(spruce, side * 0.65, 1.87, 4.79, 1.28, 2.9, 0.19);
+    windowBox(side * 0.65, 2.42, 4.91, 0.92);
+    add(gold, side * 0.16, 1.54, 4.91, 0.09, 0.45, 0.1);
+    add(cream, side * 1.85, 2, 6.15, 0.32, 3.5, 0.32);
+    add(light, side * 1.85, 2.7, 6.4, 0.26, 0.5, 0.22);
+  }
+  for (let j = 0; j < 4; j++) add(slate, 0, 0.07 + j * 0.13, 5.9 - j * 0.2, 5.2 - j * 0.2, 0.14, 3.5 - j * 0.4);
+  add(spruce, 0, 3.7, 5.62, 4.65, 0.3, 2.2);
+  add(snow, 0, 3.92, 5.62, 4.73, 0.15, 2.25);
+  sign('POST  OFFICE', 0, 3.87, 6.78, 4.5, 0.85);
+  trimEaves(4.5, 3.42, 6.77);
+  add(cream, 0, 6.03, 4.76, 2.42, 1.52, 0.1);
+  for (const side of [-1, 1]) add(red, side * 0.58, 6.22, 4.84, 1.37, 0.095, 0.08, side * 0.56);
+  add(red, 0, 5.85, 4.89, 0.44, 0.44, 0.12, 0, sphere);
+  const dial = new CylinderGeometry(0.5, 0.5, 1, 48).rotateX(Math.PI / 2);
+  add(gold, 0, 9.28, 4.76, 2.95, 2.95, 0.21, 0, dial);
+  add(light, 0, 9.28, 4.9, 2.61, 2.61, 0.1, 0, dial);
+  for (let j = 0; j < 12; j++) {
+    const a = j * Math.PI / 6;
+    add(frame, Math.sin(a) * 1.1, 9.28 + Math.cos(a) * 1.1, 4.98, 0.08, 0.25, 0.06, -a);
+  }
+  add(frame, -0.32, 9.1, 5, 0.83, 0.12, 0.07, 0.5);
+  add(frame, 0.25, 9.7, 5, 0.1, 1.04, 0.07, -0.54);
+  add(copper, 0, 13.25, 2.6, 5.6, 4.6, 5.6, 0, spire);
+  add(snow, 0, 13.92, 2.6, 4.17, 3.55, 4.17, 0, spire);
+  add(gold, 0, 15.73, 2.6, 0.1, 1.45, 0.1);
+  add(light, 0, 16.5, 2.6, 0.4, 0.4, 0.4, 0, sphere);
+  for (const side of [-1, 1]) {
+    add(red, side * 3.4, 0.73, 6.6, 0.76, 1.48, 0.74);
+    add(frame, side * 3.4, 1.12, 6.99, 0.52, 0.11, 0.05);
+    add(snow, side * 3.4, 1.5, 6.6, 0.86, 0.17, 0.86);
+  }
 
   function stall(x: number, z: number, yaw: number, trim: Material, goods: Material) {
     site(x, z, yaw);
+    add(shade, 0, 0.025, 0, 4, 1, 3, 0, patch);
+    add(spill, 0, 0.03, 1.65, 4.6, 1, 4.8, 0, patch);
     add(timber, 0, 0.42, 0, 2.35, 0.96, 1.34);
     add(frame, 0, 0.91, 0, 2.54, 0.13, 1.52);
     for (const sign of [-1, 1]) {
@@ -137,18 +232,117 @@ export function buildVillage(wood: Texture, glass: Texture) {
     }
   }
   destination = 'market';
-  stall(-8.78, 0.68, 0.88, red, spruce);
-  stall(-7.85, 4.56, 1.35, spruce, red);
-  stall(5.32, 8.6, -1.48, red, cream);
+  const goods = [spruce, red, cream, gold, brick, copper];
+  const signs = ['FIRS', 'APPLES', 'COCOA', 'BELLS', 'TOYS', 'BAUBLES'];
+  const boards = signs.map(label => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 384;
+    canvas.height = 96;
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = '#542920';
+    ctx.fillRect(0, 0, 384, 96);
+    ctx.font = 'bold 62px Georgia';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#ffe3ac';
+    ctx.fillText(label, 192, 70, 360);
+    const map = new CanvasTexture(canvas);
+    map.colorSpace = SRGBColorSpace;
+    return new MeshBasicNodeMaterial({ map });
+  });
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 7; i++) {
+      const k = (i + (side > 0 ? 3 : 0)) % goods.length;
+      const trim = [red, spruce, slate, brick][(i + side + 1) % 4];
+      stall(-21 + side * 3.94, -10.5 + i * 3.5, -side * Math.PI / 2, trim, goods[k]);
+      add(boards[k], 0, 2.5, 1.03, 1.68, 0.42, 0.09);
+      for (let j = -5; j <= 5; j++) {
+        add(j % 2 ? cream : trim, j * 0.245, 2.09, 0.99, 0.245, 0.24, 0.1);
+        add(j % 2 ? cream : trim, j * 0.245, 1.98, 0.99, 0.24, 0.21, 0.11, 0, sphere);
+      }
+      for (const x of [-0.86, 0.86]) {
+        add(timber, x, 0.24, 1.02, 0.56, 0.48, 0.56);
+        for (let j = 0; j < 4; j++) {
+          add(goods[k], x + (j % 2 - 0.5) * 0.23, 0.56, 0.91 + Math.floor(j / 2) * 0.23,
+            0.21, k ? 0.22 : 0.6, 0.21, 0, k === 0 ? spire : k === 4 ? cube : sphere);
+        }
+      }
+    }
+  }
+  site(-21, -14, 0);
+  add(timber, 0, 1.75, 0, 6, 3.5, 3);
+  roof(6, 3, 3.5, 2.3, timber);
+  for (const x of [-1.85, 0, 1.85]) windowBox(x, 1.55, 1.55, 1.36);
+  trimEaves(6, 3.35, 1.74);
+  sign('BAKERY', 0, 2.82, 1.78, 2.6, 0.64);
 
-  site(-4.8, 7.75, 2.48);
-  for (const side of [-1, 1]) add(frame, side * 0.74, 0.2, 0, 0.14, 0.53, 0.46);
-  add(timber, 0, 0.5, 0, 2.08, 0.15, 0.57);
-  add(timber, 0, 0.81, -0.25, 2.08, 0.42, 0.11);
-  add(snow, 0, 1.04, -0.25, 2.12, 0.09, 0.15);
+  function festoon(width: number, h: number) {
+    for (const side of [-1, 1]) {
+      add(frame, side * width / 2, h / 2, 0, 0.14, h, 0.14);
+      add(light, side * width / 2, h, 0, 0.24, 0.32, 0.24, 0, sphere);
+    }
+    const count = Math.ceil(width * 5);
+    for (let j = 0; j < count; j++) {
+      const t = (j + 0.5) / count;
+      const x = width * (t - 0.5), y = h - 0.13 - 3.8 * t * (1 - t);
+      add(frame, x, y, 0, width / count * 1.15, 0.025, 0.025, Math.atan((7.6 * t - 3.8) / width));
+      if (j % 2) add(light, x, y - 0.09, 0, 0.115, 0.18, 0.115, 0, sphere);
+    }
+  }
+  for (let i = 0; i <= 7; i++) {
+    site(-21, -12.25 + i * 3.5, 0);
+    festoon(6.25, i === 7 ? 5.3 : 4.5);
+  }
+  add(spruce, 0, 3.88, 0, 6.5, 0.68, 0.32);
+  add(snow, 0, 4.26, 0, 6.6, 0.12, 0.4);
+  sign('CHRISTMAS  MARKET', 0, 3.88, 0.21, 5.4, 0.73);
+  trimEaves(6.3, 3.48, 0.19);
+
+  destination = '';
+  for (let i = 0; i < 12; i++) {
+    const a = (i + 0.5) * Math.PI / 6;
+    site(Math.sin(a) * 14.9, Math.cos(a) * 14.9, a + Math.PI);
+    for (const side of [-1, 1]) add(frame, side * 0.74, 0.2, 0, 0.14, 0.53, 0.46);
+    add(timber, 0, 0.5, 0, 2.08, 0.15, 0.57);
+    add(timber, 0, 0.81, -0.25, 2.08, 0.42, 0.11);
+    add(snow, 0, 1.04, -0.25, 2.12, 0.09, 0.15);
+    add(spill, 1.63, 0.03, 0, 6.8, 1, 6.8, 0, patch);
+    add(slate, 1.63, 1.65, 0, 0.105, 3.3, 0.105);
+    add(slate, 1.63, 0.32, 0, 0.25, 0.64, 0.25);
+    add(light, 1.63, 3.43, 0, 0.34, 0.56, 0.34);
+    add(slate, 1.63, 3.88, 0, 0.71, 0.36, 0.71, 0, spire);
+    add(snow, 1.63, 3.96, 0, 0.58, 0.31, 0.58, 0, spire);
+  }
+  // Winter coats, scarves and wool hats give pedestrians a human scale.
+  const skin = paint('#cd906e');
+  function visitor(x: number, z: number, yaw: number, n: number) {
+    site(x, z, yaw);
+    add(shade, 0, 0.025, 0, 1.24, 1, 1.02, 0, patch);
+    const coat = finishes[n % finishes.length], scarf = [gold, cream, red][n % 3];
+    for (const side of [-1, 1]) {
+      add(slate, side * 0.108, 0.38, side * 0.054, 0.16, 0.7, 0.18, 0, cube, -side * 0.18);
+      add(frame, side * 0.108, 0.09, side * 0.115 + 0.04, 0.18, 0.18, 0.29);
+      add(coat, side * 0.244, 1.06, 0.04, 0.18, 0.64, 0.21, side * 0.14, sphere, -0.28);
+      add(frame, side * 0.28, 0.81, 0.135, 0.14, 0.19, 0.15, 0, sphere);
+    }
+    add(coat, 0, 0.97, 0, 0.52, 0.97, 0.41, 0, sphere);
+    add(skin, 0, 1.505, 0, 0.315, 0.39, 0.32, 0, sphere);
+    add(frame, 0, 1.54, -0.06, 0.34, 0.39, 0.29, 0, sphere);
+    add(scarf, 0, 1.332, 0, 0.46, 0.17, 0.4, 0, sphere);
+    add(scarf, 0.11, 1.18, 0.175, 0.115, 0.36, 0.07, 0.12);
+    add(coat, 0, 1.648, 0, 0.382, 0.27, 0.39, 0, sphere);
+    add(scarf, 0, 1.78, 0, 0.13, 0.13, 0.13, 0, sphere);
+  }
+  for (let i = 0; i < 11; i++) {
+    const side = i % 2 ? 1 : -1;
+    visitor(-21 + side * (1.15 + (i % 3) * 0.45), -10 + i * 2, side * 1.35, i);
+  }
+  for (const [i, [x, z]] of [[-9, 4], [-6, -8], [8, 6], [12, -4], [-12, 9], [6, -13], [11, -15], [-14, -4], [6, 11], [-7, 12]].entries()) {
+    visitor(x, z, i * 2.3, i);
+    if (i % 3 !== 0) visitor(x + 0.85, z + 0.36, -1.9, i + 2);
+  }
 
   destination = 'lake';
-  site(8.7, 2, 0);
+  site(17.7, 3, 0);
   for (let i = -6; i <= 6; i++) add(timber, i * 0.24, 0.17, 0, 0.225, 0.18, 1.85);
   for (const side of [-1, 1]) {
     add(frame, 0, 0.88, side * 0.87, 3, 0.08, 0.09);
@@ -160,12 +354,53 @@ export function buildVillage(wood: Texture, glass: Texture) {
   }
   add(timber, -1.63, 0.06, 0, 0.36, 0.15, 1.86);
 
+  // Festive trim shares the village batches and follows each facade's local axes.
+  function trimEaves(width: number, y: number, z: number) {
+    const n = Math.ceil(width * 10);
+    for (let i = 0; i <= n; i++) {
+      const x = (i / n - 0.5) * width;
+      const h = y - 0.17 * Math.abs(Math.sin(i / n * Math.PI * 3));
+      add(spruce, x, h, z, 0.29, 0.18, 0.21, Math.sin(i * 2), sphere);
+      if (i % 3 === 0) add(light, x, h - 0.06, z + 0.13, 0.07, 0.09, 0.07, 0, sphere);
+      if (i % 7 === 1) add(red, x, h, z + 0.11, 0.115, 0.115, 0.115, 0, sphere);
+    }
+  }
+  destination = 'cabin';
+  site(-11, -14, 0.55);
+  trimEaves(4.8, 2.57, 1.87);
+  for (let i = 0; i < 24; i++) {
+    const a = i * Math.PI / 12;
+    add(i % 5 ? spruce : red, Math.cos(a) * 0.24, 1.19 + Math.sin(a) * 0.24, 1.81, 0.14, 0.14, 0.12, 0, sphere);
+  }
+  for (const sign of [-1, 1]) {
+    add(frame, sign * 2.11, 1.3, 1.72, 0.15, 2.65, 0.15);
+    add(frame, sign * 0.65, 1.09, 2.4, 0.09, 2.18, 0.09);
+    add(red, sign * 0.08, 1.38, 1.91, 0.19, 0.13, 0.07, sign * 0.5);
+  }
+  destination = '';
+  site(18, -8, -0.76);
+  trimEaves(5.26, 2.93, 1.9);
+  for (const sign of [-1, 1]) {
+    for (const z of [-0.72, 0.72]) {
+      add(frame, sign * 2.51, 1.54, z, 0.12, 1.24, 0.89);
+      add(pane, sign * 2.58, 1.54, z, 0.05, 1.06, 0.74);
+      add(snow, sign * 2.62, 0.94, z, 0.24, 0.1, 1.02);
+    }
+  }
+  for (const side of [-1, 1]) {
+    site(side * 10.6, -5.8, -side * 0.7);
+    festoon(7.6, 4.8);
+    site(side * 8.5, 18.5, 0);
+    festoon(9, 5);
+  }
+
   for (const [geometry, materials] of batches) {
     for (const [material, matrices] of materials) {
       const mesh = new InstancedMesh(geometry, material, matrices.length);
       matrices.forEach((matrix, index) => mesh.setMatrixAt(index, matrix));
+      if (geometry === patch) mesh.raycast = () => {};
       mesh.userData.destinations = matrices.map(matrix => destinations.get(matrix));
-      mesh.castShadow = mesh.receiveShadow = material !== light && material !== pane;
+      mesh.castShadow = mesh.receiveShadow = material instanceof MeshStandardNodeMaterial;
       result.add(mesh);
     }
   }

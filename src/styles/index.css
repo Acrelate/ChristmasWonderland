@@ -192,38 +192,148 @@ body {
   }
 }
 
-.winter-tools {
+/* Brass trim, evergreen enamel and a wax-red entrance to the fireside room. */
+.scene-stage, .parlour {
+  --brass: #e6c48a;
+  --ivory: #fff1d2;
+  --pine: #0b211ee8;
+  --edge: 1px solid #e9c28461;
+  --book: Georgia, "Noto Serif SC", "Songti SC", serif;
+  color: var(--ivory);
+}
+.scene-stage::before {
+  content: "";
   position: absolute;
-  z-index: 12;
-  left: max(12px, env(safe-area-inset-left));
-  bottom: max(12px, env(safe-area-inset-bottom));
-  display: grid;
-  justify-items: start;
-  gap: 10px;
-  font-size: 13px;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: radial-gradient(ellipse at 50% 47%, transparent 47%, #060d19a8 110%),
+    linear-gradient(#06121e9c, transparent 19%, transparent 78%, #06101ba8);
 }
-.winter-tools svg { width: 16px; height: 16px; }
-.winter-tools button { min-height: 44px; min-width: 44px; }
-.winter-tools button:disabled { opacity: .45; }
-.winter-tools button[aria-expanded=true] { color: #ffd392; }
-.winter-card, .winter-note {
-  background: rgba(8, 19, 33, .9);
-  border-radius: 16px;
-  padding: 10px 16px 16px;
-  width: min(320px, 92vw);
-  max-height: min(38dvh, 300px);
-  overflow: auto;
-  touch-action: pan-y;
-}
-.winter-card header {
+.town-header {
+  position: absolute;
+  z-index: 10;
+  inset: max(24px, env(safe-area-inset-top)) 3vw auto;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  color: #ffda9c;
-  font: 600 17px Georgia, serif;
+  pointer-events: none;
 }
+.town-header > * { pointer-events: auto; }
+.town-sign, .room-link, .parlour nav a {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-family: var(--book);
+  color: var(--ivory);
+  text-decoration: none;
+}
+.town-sign { text-shadow: 0 2px 10px #020a0e; }
+.town-sign > span {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 52px;
+  color: var(--brass);
+  background: var(--pine);
+  border: 1px solid var(--brass);
+  border-radius: 50% 50% 44% 44%;
+  box-shadow: inset 0 0 0 3px #102622, inset 0 0 0 4px #d7b37366;
+}
+.town-sign strong { display: block; font-size: 22px; letter-spacing: .22em; }
+.town-sign small { display: block; font-size: 10px; letter-spacing: .18em; color: var(--brass); text-transform: uppercase; }
+.town-credit { position: absolute; left: 3vw; bottom: 36px; font: 11px Georgia, serif; letter-spacing: .16em; z-index: 2; color: #f5dcb4; pointer-events: none; }
+.scene-stage .hud-panel {
+  border: var(--edge);
+  border-radius: 24px;
+  background: linear-gradient(145deg,#18352eed,#071915f5);
+  box-shadow: inset 0 1px #ffdf991f, 0 7px 28px #03090952;
+}
+.town-controls .hud-panel { padding: 3px 8px; }
+.scene-stage .hud-button { color: var(--ivory); border-radius: 24px; min-width: 40px; min-height: 40px; }
+.scene-stage .hud-button:hover, .scene-stage .hud-button[aria-expanded=true],
+.scene-stage .hud-button[data-active=true] { background: #f4ca831c; color: #ffda94; }
+.scene-stage :is(a,button):focus-visible { outline: 2px solid #ffdc94; outline-offset: 2px; }
+.winter-tools {
+  position: absolute;
+  z-index: 12;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: max(22px, env(safe-area-inset-bottom));
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  font-size: 14px;
+}
+.winter-tools svg { width: 17px; height: 17px; }
+.winter-tools button { min-height: 44px; min-width: 44px; }
+.winter-tools button:disabled { opacity: .45; }
+.scene-stage .town-dock { padding: 6px; gap: 4px; border-radius: 36px; white-space: nowrap; }
+.room-link {
+  border: 1px solid #f8c68e99;
+  border-radius: 28px;
+  padding: 0 17px;
+  min-height: 44px;
+  gap: 8px;
+  font-weight: 600;
+  letter-spacing: .08em;
+  background: linear-gradient(#a03b36, #731e22);
+  box-shadow: inset 0 1px 0 #ffdfbc38;
+}
+.room-link:hover { filter: brightness(1.2); }
+.room-link svg:last-child { width: 13px; }
+.scene-stage .winter-card, .scene-stage .winter-note {
+  border-radius: 18px;
+  padding: 12px 18px 18px;
+  width: min(332px, 93vw);
+  max-height: min(40dvh, 320px);
+  overflow: auto;
+  touch-action: pan-y;
+}
+.winter-card header { display:flex; align-items:center; justify-content:space-between; color:var(--brass); font: 600 19px var(--book); }
 .winter-card header button { font: 13px sans-serif; }
-.winter-card p { line-height: 1.8; color: #e1e6ed; }
-@media (max-width: 359px) {
-  .winter-tools button { padding-inline: 5px; }
+.winter-card p { line-height: 1.85; color: #f8e6c7; }
+.winter-card .room-link { margin-top: 12px; justify-content: center; }
+.winter-card input { accent-color: #a73b36; }
+.town-loading, .parlour { background: radial-gradient(ellipse at center, #244037, #091713 80%); }
+.town-loading p:first-of-type { font: 22px var(--book); letter-spacing: .1em; color: var(--brass); }
+.parlour { position:fixed; inset:0; display:grid; grid-template-rows:auto 1fr; }
+.parlour nav { display:flex; align-items:center; justify-content:space-between; padding: max(6px,env(safe-area-inset-top)) 3vw 6px; border-bottom:var(--edge); }
+.parlour nav a { min-height:40px; font-size:14px; gap:7px; }
+.parlour nav a:hover, .parlour small { color: var(--brass); }
+.parlour iframe { width:100%; height:100%; border:0; min-height:0; }
+.parlour p { position:absolute; inset:45% 0 auto; display:flex; justify-content:center; gap:12px; pointer-events:none; }
+@media (max-width: 810px) {
+  .town-credit { display:none; }
+  .town-header { top:max(12px,env(safe-area-inset-top)); align-items:flex-start; }
+  .town-sign { gap:6px; }
+  .town-sign strong { font-size:16px; letter-spacing:.1em; }
+  .town-sign small { font-size:8px; letter-spacing:.06em; }
+  .town-sign > span { width:33px; height:40px; }
+  .town-sign svg { width:19px; }
+  .town-controls .hud-panel { padding:1px; }
+  .replay-wrap { bottom: max(78px,calc(env(safe-area-inset-bottom) + 66px)); padding:0 12px; }
+  .replay-wrap span { display:none; }
+  .parlour nav a:nth-child(2) { flex-direction:column; justify-content:center; gap:0; }
+  .winter-tools { bottom:max(12px,env(safe-area-inset-bottom)); }
+  .scene-stage .town-dock { gap:0; padding:4px; }
+  .town-dock .room-link { padding:0 12px; }
+  .town-dock button { padding:0 8px; }
+  .town-dock button span, .room-link svg:last-child { display:none; }
+}
+@media (max-width: 374px) {
+  .town-sign > span { display:none; }
+  .town-sign small { font-size: 7px; }
+  .town-dock .room-link { padding:0 8px; }
+  .town-dock .hud-button { min-width:40px; padding:0 6px; }
+  .parlour nav a { font-size:12px; }
+}
+
+@media (min-width: 900px) {
+  .scene-stage .winter-card[aria-live] {
+    position: absolute;
+    left: calc(50% - 50vw + 26px);
+    bottom: 68px;
+    width: min(29vw, 310px);
+  }
 }

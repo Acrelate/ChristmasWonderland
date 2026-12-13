@@ -1,6 +1,6 @@
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  ArrowLeft,
+  ArrowLeft, Trees,
   Eye,
   EyeOff,
   Expand,
@@ -95,7 +95,7 @@ export default function SceneShell({ scene }: { scene: RegisteredScene }) {
 
         {/* Loading veil */}
         {!ready && !error && (
-          <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-5 bg-[#0a1622]">
+          <div className="town-loading absolute inset-0 z-20 flex flex-col items-center justify-center gap-5 bg-[#0a1622]">
             <Snowflake className="size-6 animate-spin text-gold [animation-duration:6s]" />
             <p className="font-mono text-[11px] tracking-[0.24em] text-ink-secondary">
               Christmas Wonderland
@@ -122,22 +122,16 @@ export default function SceneShell({ scene }: { scene: RegisteredScene }) {
         {/* HUD */}
         {ready && !error && hudVisible && (
           <>
-            <div className="absolute inset-x-0 top-0 z-10 flex items-start justify-between max-sm:flex-col max-sm:gap-2 p-4 sm:p-5">
-              <div className="flex items-center gap-3">
-                <Link to="/gallery" aria-label="Back to gallery" className="hud-button hud-panel">
-                  <ArrowLeft className="size-4" />
-                </Link>
-                <div className="hud-panel max-w-[70vw] rounded-xl px-3.5 py-2 sm:max-w-none">
-                  <p className="truncate text-[13px] font-medium leading-tight">{meta.id === 'snowy-christmas-eve' ? 'Christmas Wonderland' : meta.title}</p>
-                  <p className="mt-0.5 text-[11px] text-ink-faint">{meta.id === 'snowy-christmas-eve' ? '圣诞奇境小镇 · Acrelate' : meta.titleZh}
-                    <span className="block sm:hidden">{backend === 'webgpu' ? 'WebGPU' : 'WebGL2'}</span></p>
+            <div className="town-header">
+              <Link to="/gallery" aria-label="Back to gallery" title="作品集" className="town-sign">
+                <span><Trees size={26} strokeWidth={1.35} /></span>
+                <div>
+                  <strong>{meta.id === 'snowy-christmas-eve' ? '圣诞奇境小镇' : meta.titleZh}</strong>
+                  <small>Christmas Wonderland</small>
                 </div>
-              </div>
-              <div className="flex items-center gap-2 max-sm:ml-12">
-                <span className="badge hud-panel max-sm:!hidden !border-transparent">
-                  {backend === 'webgpu' ? 'WebGPU · TSL' : 'WebGL2 · TSL'}
-                </span>
-                <div className="hud-panel flex items-center gap-0.5 rounded-xl p-0.5">
+              </Link>
+              <div className="town-controls">
+                <div className="hud-panel flex items-center">
                   <button
                     className="hud-button"
                     data-active={!muted}
@@ -174,8 +168,9 @@ export default function SceneShell({ scene }: { scene: RegisteredScene }) {
                 </div>
               </div>
             </div>
+            <div className="town-credit">ACRELATE　✦　{backend === 'webgpu' ? 'WebGPU' : 'WebGL2'}</div>
 
-            <div className="absolute inset-x-0 bottom-0 z-10 flex items-end justify-end gap-3 pointer-events-none p-4 sm:p-5">
+            <div className="replay-wrap absolute inset-x-0 bottom-0 z-10 flex items-end justify-end gap-3 pointer-events-none p-4 sm:p-5">
               <div className="pointer-events-auto">
                 <button onClick={replay} aria-label="重播开场" className="hud-button hud-panel rounded-xl text-[12px] max-[375px]:!size-11">
                   <RotateCcw className="size-3.5" /><span className="max-[375px]:hidden">重播开场</span>
