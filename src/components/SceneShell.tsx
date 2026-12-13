@@ -1,6 +1,6 @@
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  ArrowLeft, Trees,
+  Trees,
   Eye,
   EyeOff,
   Expand,
@@ -11,7 +11,6 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { Link } from 'react-router';
 import type { RegisteredScene } from '@/app/scene-types';
 import { SceneRuntimeContext, type RenderBackend, type SceneRuntime } from '@/engine/core/scene-context';
 import SceneErrorBoundary from '@/components/SceneErrorBoundary';
@@ -113,9 +112,6 @@ export default function SceneShell({ scene }: { scene: RegisteredScene }) {
             </p>
             <button className="hud-button" onClick={() => location.reload()}>重试</button>
             <p className="max-w-md font-mono text-[11px] text-ink-faint">{error}</p>
-            <Link to="/gallery" className="hud-button hud-panel rounded-xl px-4 text-[13px]">
-              <ArrowLeft className="size-4" /> Back to the gallery
-            </Link>
           </div>
         )}
 
@@ -123,13 +119,13 @@ export default function SceneShell({ scene }: { scene: RegisteredScene }) {
         {ready && !error && hudVisible && (
           <>
             <div className="town-header">
-              <Link to="/gallery" aria-label="Back to gallery" title="作品集" className="town-sign">
+              <div className="town-sign">
                 <span><Trees size={26} strokeWidth={1.35} /></span>
                 <div>
                   <strong>{meta.id === 'snowy-christmas-eve' ? '圣诞奇境小镇' : meta.titleZh}</strong>
                   <small>Christmas Wonderland</small>
                 </div>
-              </Link>
+              </div>
               <div className="town-controls">
                 <div className="hud-panel flex items-center">
                   <button

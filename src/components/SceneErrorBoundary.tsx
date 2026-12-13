@@ -9,7 +9,7 @@ interface State {
   hasError: boolean;
 }
 
-/** Keeps a scene crash from taking down the whole gallery. */
+/** Keep the retry controls available when scene rendering fails. */
 export default class SceneErrorBoundary extends Component<Props, State> {
   state: State = { hasError: false };
 

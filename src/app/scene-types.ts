@@ -18,8 +18,5 @@ export interface SceneMeta {
 
 export interface RegisteredScene {
   meta: SceneMeta;
-  route: string;
   Component: LazyExoticComponent<ComponentType>;
-  /** Starts fetching the lazy scene chunk; module caching makes it idempotent. */
-  preload: () => Promise<unknown>;
 }

@@ -1,10 +1,10 @@
 # Christmas Wonderland · 圣诞奇境小镇
 
-[Open the village](https://acrelate.github.io/ChristmasWonderland/) · [Gallery](https://acrelate.github.io/ChristmasWonderland/#/gallery) · [V2 plan](docs/planning/christmas-wonderland-v2-plan.md) · [Local performance report](docs/planning/phase-5-validation.md)
+[Open the village](https://acrelate.github.io/ChristmasWonderland/) · [V2 plan](docs/planning/christmas-wonderland-v2-plan.md) · [Local performance report](docs/planning/phase-5-validation.md)
 
 ![A winter evening at the plaza, captured in WebGPU](public/previews/snowy-christmas-eve.png)
 
-The local V2 build opens straight into a real-time winter village. Follow the lanterns past the market and frozen pond, or skip the opening shot and orbit the plaza. The gallery remains at `#/gallery` and the original `#/scenes/snowy-christmas-eve` link still works. The public links reflect the last deployed version.
+The local V2 build opens straight into a real-time winter village. Follow the lanterns past the market and frozen pond, or skip the opening shot and orbit the plaza. Legacy introduction links open the village directly. The original `#/scenes/snowy-christmas-eve` link still works. The public links reflect the last deployed version.
 
 ## Fireside room · 松影平安夜
 
@@ -12,6 +12,8 @@ The local V2 build opens straight into a real-time winter village. Follow the la
 
 ## Explore
 
+- Open **圣诞邮局 → 进入邮局大厅** for the sorting room, or **冬夜集市 → 进入面包房** for the bakery. Both interiors are generated locally on first entry. Drag to orbit, zoom to inspect the counter and press **返回** to restore your previous view.
+- **摊街漫游** offers six stops along the market. **减少动态效果** freezes the pedestrians and oven flicker and skips camera flights.
 - Click a gift to lift its lid and read a greeting. Click the star to send a wave of light down the tree.
 - Select the cabin or post office to brighten its windows. Use **探索** for keyboard-friendly access to the plaza, cabin, post office, market and pier. **返回** restores the saved view.
 - **截图** saves a PNG without the interface. **设置** offers a lighter rendering mode and reduced motion. Sound begins muted.
@@ -71,16 +73,18 @@ Pause live playback before using the QA API. `await __STAGE__.setTime(5)` resets
 src/
 ├── main.tsx / styles/index.css
 ├── app/                 # HashRouter, scene registry (eager meta + lazy scenes)
-├── components/          # Gallery chrome, DioramaCard, SceneShell (HUD), ErrorBoundary
-├── pages/               # GalleryPage, SceneRoutePage
+├── components/          # SceneShell (HUD), ErrorBoundary
+├── pages/               # ParlourPage, SceneRoutePage
 ├── engine/
 │   ├── core/            # DisposableBag, scene runtime context, soundscape
 │   └── three/           # ThreeWebGPUViewport (renderer lifecycle), dispose helpers
 └── scenes/snowy-christmas-eve/
-    ├── meta.ts          # Gallery card metadata
+    ├── meta.ts          # Scene metadata
     ├── index.tsx        # React adapter: viewport, sound, replay
     ├── scene.ts         # Assembly, lighting, cinematography, post-processing
     ├── village.ts       # Building batches, market, pier and path coordinates
+    ├── crowd.ts         # Animated pedestrians
+    ├── interiors.ts     # Post office and bakery
     ├── interactions.ts  # Raycasting, camera flights and gift/star responses
     ├── geometry.ts      # Tree, cabin, lanterns, forest, terrain, mountains
     ├── textures.ts      # Seeded canvas textures (wood, windows, soft dots)

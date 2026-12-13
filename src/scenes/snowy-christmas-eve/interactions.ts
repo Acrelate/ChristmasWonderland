@@ -11,6 +11,8 @@ export const views = {
   post: ['圣诞邮局', '钟楼下的红邮筒还在等今晚最后一封信。', [7, 6.8, 5.8], [12, 7.4, -23]],
   market: ['冬夜集市', '沿灯串走进市集，看看两边的松树、糖果和手作彩球。', [-21, 2.7, 21], [-21, 1.45, 1]],
   stalls: ['摊街漫游', '在摊位之间停一停，拖动环顾四周。', [-21, 1.72, 9], [-21, 1.53, 2]],
+  hall: ['邮局大厅', '黄铜秤旁的信件已封好，分拣柜里还剩几格空位。拖动或缩放查看细节。', [0, 2.04, 5.8], [0, 2.08, -1]],
+  bakery: ['街尾面包房', '最后一炉面包刚刚出炉。拖动看看烤炉两旁的面包架。', [0, 2.04, 5.8], [0, 2.08, -1]],
   lake: ['冰湖栈桥', '沿木桥走到灯光尽头，看雪落在冰面上。', [11, 4.2, 1], [20, 0.95, 3]],
 } as const;
 export type Place = keyof typeof views;
@@ -28,7 +30,7 @@ export interface Hooks {
 export function interactions(ctx: ViewportContext, camera: PerspectiveCamera, controls: OrbitControls,
   tree: ReturnType<typeof buildChristmasTree>, gifts: ReturnType<typeof buildGift>[],
   cabin: ReturnType<typeof buildCabin>, village: ReturnType<typeof buildVillage>, pond: Group, shop: Group,
-  hooks: Hooks, finish: () => void, playing: () => boolean) {
+  room: (place?: 'hall' | 'bakery') => void, hooks: Hooks, finish: () => void, playing: () => boolean) {
   const snapshot = () => ({ pos: camera.position.clone(), target: controls.target.clone() });
   type Pose = ReturnType<typeof snapshot>;
   let saved: Pose | undefined;
@@ -57,7 +59,21 @@ export function interactions(ctx: ViewportContext, camera: PerspectiveCamera, co
     if (gift) gift.hinge.rotation.x = 0;
     gift = undefined;
   }
+  let doorstep: { pose: Pose; place: Place | undefined } | undefined;
+  function exitRoom() {
+    if (!doorstep) return;
+    const { pose, place } = doorstep;
+    doorstep = undefined;
+    room();
+    camera.position.copy(pose.pos);
+    controls.target.copy(pose.target);
+    camera.lookAt(controls.target);
+    selected = place;
+    controls.enabled = true;
+    hooks.onPanel(place ?? null);
+  }
   function reset() {
+    exitRoom();
     closeGift();
     selected = saved = flight = undefined;
     pulse = burst = 0;
@@ -78,6 +94,24 @@ export function interactions(ctx: ViewportContext, camera: PerspectiveCamera, co
       camera.lookAt(controls.target);
       controls.enabled = true;
       return;
+    }
+    if (action === 'hall' || action === 'bakery') {
+      closeGift();
+      doorstep ??= { pose: flight?.to ?? snapshot(), place: selected };
+      selected = action;
+      flight = undefined;
+      room(action);
+      camera.position.set(...views[action][2]);
+      controls.target.set(...views[action][3]);
+      camera.lookAt(controls.target);
+      controls.enabled = true;
+      hooks.onPanel(action);
+      hooks.chime();
+      return;
+    }
+    if (doorstep) {
+      exitRoom();
+      if (action === 'back') return;
     }
     if (selected && (action === 'star' || action === 'gift') && selected !== 'plaza') {
       act('plaza');
@@ -158,7 +192,7 @@ export function interactions(ctx: ViewportContext, camera: PerspectiveCamera, co
     move(event);
     const start = tap;
     tap = undefined;
-    if (event.type !== 'pointerup' || !start || event.timeStamp - start.timeStamp > 550) return;
+    if (doorstep || event.type !== 'pointerup' || !start || event.timeStamp - start.timeStamp > 550) return;
     const rect = ctx.canvas.getBoundingClientRect();
     ray.setFromCamera(new Vector2((event.clientX - rect.left) / rect.width * 2 - 1,
       1 - (event.clientY - rect.top) / rect.height * 2), camera);

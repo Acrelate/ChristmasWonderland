@@ -135,6 +135,8 @@ export default function SnowyChristmasEveScene() {
               </button>
             </header>
             <p>{panel === 'gift' ? '但愿这个冬天，爱与好运同在。祝眉目舒展，顺问冬安。' : views[panel][1]}</p>
+            {panel === 'post' && <button className="room-link" onClick={() => act('hall')}>进入邮局大厅<ChevronRight /></button>}
+            {(panel === 'market' || panel === 'stalls') && <button className="hud-button" onClick={() => act('bakery')}>进入面包房<ChevronRight /></button>}
             {panel === 'market' && <button className="hud-button" onClick={() => act('stalls')}>走进摊街<ChevronRight /></button>}
             {panel === 'stalls' && <div className="flex items-center justify-between">
               <button className="hud-button" disabled={!stop || runtime.paused} onClick={() => act('reverse')}>后退</button>

@@ -1,5 +1,7 @@
+import { normalWorld, positionWorld, texture, vec2 } from 'three/tsl';
+import { makeBrick } from './textures';
 import {
-  AdditiveBlending, BoxGeometry, CanvasTexture, PlaneGeometry, CylinderGeometry, SRGBColorSpace, Color, ConeGeometry, ExtrudeGeometry, Group, InstancedMesh,
+  AdditiveBlending, BoxGeometry, CanvasTexture, PlaneGeometry, TorusGeometry, CylinderGeometry, SRGBColorSpace, Color, ConeGeometry, ExtrudeGeometry, Group, InstancedMesh,
   Matrix4, MeshBasicNodeMaterial, MeshStandardNodeMaterial, Object3D, Shape, SphereGeometry,
   type BufferGeometry, type Material, type Texture,
 } from 'three/webgpu';
@@ -95,7 +97,12 @@ export function buildVillage(wood: Texture, glass: Texture, softDot: Texture) {
     windowBox(0, eave + 0.35, 1.63, 0.68);
     lights(3.8, eave - 0.1, 1.82, 0.23);
   }
-  const brick = paint('#9d4337'), gold = paint('#c39149'), slate = paint('#394759');
+  const masonry = makeBrick();
+  const brick = new MeshStandardNodeMaterial({ map: masonry, roughness: 0.92 });
+  const face = positionWorld.x.mul(normalWorld.z.abs()).add(positionWorld.z.mul(normalWorld.x.abs()));
+  brick.colorNode = texture(masonry, vec2(face, positionWorld.y).mul(0.29));
+  const gold = new MeshStandardNodeMaterial({ color: '#e4ad58', roughness: 0.34, metalness: 0.32 });
+  const slate = paint('#394759');
   const finishes = [brick, spruce, timber, slate, red, cream];
   // Terraced streets enclose the square. Each plot has a shop and upper flats.
   function terrace(x: number, z: number, yaw: number, i: number) {
@@ -107,6 +114,29 @@ export function buildVillage(wood: Texture, glass: Texture, softDot: Texture) {
         add(frame, side * 0.98, y, 1.78, 0.06, 1.1, 0.06);
       }
       add(spruce, side * 1.18, 2.03, 1.96, 1.45, 0.13, 0.88, 0, cube, 0.32);
+    }
+    // Carved verge boards, half timbering and projecting upper balconies.
+    const rise = i % 2 ? 2.1 : 1.6;
+    add(frame, 0, h, 1.68, 4.13, 0.17, 0.21);
+    for (const side of [-1, 1]) {
+      add(frame, side * 0.99, h + rise * 0.48, 1.68, Math.hypot(2, rise), 0.14, 0.18, -side * Math.atan2(rise, 2));
+      add(cream, side * 0.75, h + rise * 0.29, 1.65, 0.095, rise * 0.6, 0.12);
+      for (const z of [-0.8, 0.8]) {
+        add(frame, side * 2, 3.7, z, 0.12, 1.2, 0.91);
+        add(pane, side * 2.08, 3.7, z, 0.06, 1.08, 0.8);
+      }
+    }
+    for (const y of [1.42, 3.82]) for (const x of [-1, 1]) {
+      add(frame, x, y, -1.62, 1.16, 1.35, 0.18);
+      add(pane, x, y, -1.73, 1, 1.19, 0.06);
+      add(snow, x, y - 0.65, -1.75, 1.28, 0.12, 0.34);
+    }
+    if (i % 3) {
+      add(timber, 0, 3.01, 1.96, 3.58, 0.16, 0.78);
+      for (let j = -8; j <= 8; j++) add(copper, j * 0.21, 3.43, 2.31, 0.048, 0.82, 0.048);
+      add(frame, 0, 3.86, 2.31, 3.54, 0.11, 0.11);
+      add(snow, 0, 3.94, 2.31, 3.58, 0.07, 0.13);
+      lights(3.46, 3.83, 2.4, 0.31);
     }
     add(cream, 0, 2.65, 1.63, 4.1, 0.17, 0.22);
   }
@@ -169,6 +199,19 @@ export function buildVillage(wood: Texture, glass: Texture, softDot: Texture) {
   }
   for (const y of [3.55, 6.7]) add(cream, 0, y, 3.1, 18.4, 0.24, 0.42);
   trimEaves(18, 6.56, 3.39);
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 12; i++) {
+      add(cream, side * 8.76, 0.96 + i * 0.48, 3.24, i % 2 ? 0.52 : 0.75, 0.42, 0.2);
+    }
+    for (const x of [3.6, 5.67, 7.74]) {
+      add(spruce, side * x, 7.27, 2.78, 1.35, 1.23, 1.28);
+      add(spruce, side * x, 7.87, 2.78, 1.35, 0.79, 1.28, 0, attic);
+      windowBox(side * x, 7.38, 3.46, 0.73);
+      for (const edge of [-1, 1]) {
+        add(snow, side * x + edge * 0.38, 8.29, 2.78, 1.27, 0.15, 1.63, -edge * 0.82);
+      }
+    }
+  }
   add(brick, 0, 5.5, 2.6, 4.6, 11, 4.2);
   for (const y of [4.4, 7.6, 10.94]) {
     add(cream, 0, y, 2.6, 5, 0.26, 4.7);
@@ -199,6 +242,21 @@ export function buildVillage(wood: Texture, glass: Texture, softDot: Texture) {
   }
   add(frame, -0.32, 9.1, 5, 0.83, 0.12, 0.07, 0.5);
   add(frame, 0.25, 9.7, 5, 0.1, 1.04, 0.07, -0.54);
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 5; i++) {
+      add(gold, side * (1.98 + i * 0.05), 11.07, 2.6, 0.06, 0.16, 4.68);
+    }
+    for (const z of [0.54, 4.66]) {
+      add(spruce, side * 2.15, 11.63, z, 0.74, 1.36, 0.74, 0, spire);
+      add(gold, side * 2.15, 12.36, z, 0.18, 0.18, 0.18, 0, sphere);
+    }
+    for (let j = 0; j < 3; j++) {
+      const x = side * (4.48 + j * 0.83);
+      add(timber, x, 0.35, 4.3, 0.75, 0.69, 0.82);
+      add(red, x, 0.35, 4.3, 0.11, 0.71, 0.85);
+      add(cream, x, 0.46, 4.72, 0.25, 0.15, 0.02);
+    }
+  }
   add(copper, 0, 13.25, 2.6, 5.6, 4.6, 5.6, 0, spire);
   add(snow, 0, 13.92, 2.6, 4.17, 3.55, 4.17, 0, spire);
   add(gold, 0, 15.73, 2.6, 0.1, 1.45, 0.1);
@@ -209,6 +267,9 @@ export function buildVillage(wood: Texture, glass: Texture, softDot: Texture) {
     add(snow, side * 3.4, 1.5, 6.6, 0.86, 0.17, 0.86);
   }
 
+  const mug = new CylinderGeometry(0.5, 0.42, 1, 12);
+  const bell = new CylinderGeometry(0.22, 0.52, 1, 12);
+  const handle = new TorusGeometry(0.4, 0.1, 8, 14);
   function stall(x: number, z: number, yaw: number, trim: Material, goods: Material) {
     site(x, z, yaw);
     add(shade, 0, 0.025, 0, 4, 1, 3, 0, patch);
@@ -227,8 +288,22 @@ export function buildVillage(wood: Texture, glass: Texture, softDot: Texture) {
     lights(2.48, 2.06, 0.93, 0.18);
     for (let i = -4; i <= 4; i++) {
       add(i % 2 ? trim : cream, i * 0.26, 0.74, 0.7, 0.26, 0.23, 0.06);
-      add(goods, i * 0.22, 1.1, 0.29, 0.18, 0.26, 0.18, 0, goods === spruce ? spire : sphere);
-      add(cream, i * 0.22, 1.24, 0.29, 0.055, 0.05, 0.055);
+      const dx = i * 0.24, z = i % 2 ? 0.41 : 0.19;
+      if (goods === cream) {
+        add(i % 2 ? red : cream, dx, 1.09, z, 0.16, 0.22, 0.16, 0, mug);
+        add(frame, dx, 1.202, z, 0.14, 0.01, 0.14, 0, mug);
+        add(i % 2 ? red : cream, dx + 0.092, 1.11, z, 0.11, 0.14, 0.11, 0, handle);
+      } else if (goods === gold) {
+        add(gold, dx, 1.09, z, 0.19, 0.22, 0.19, 0, bell);
+        add(gold, dx, 1.22, z, 0.07, 0.08, 0.06, 0, handle);
+      } else if (goods === brick) {
+        add(trim, dx, 1.082, z, 0.2, 0.2, 0.2);
+        add(gold, dx, 1.082, z, 0.038, 0.21, 0.21);
+        add(gold, dx, 1.082, z, 0.21, 0.038, 0.21);
+      } else {
+        add(goods, dx, 1.08, z, 0.19, goods === spruce ? 0.37 : 0.2, 0.19, 0, goods === spruce ? spire : sphere);
+        add(goods === red ? spruce : gold, dx, goods === spruce ? 1.26 : 1.19, z, 0.055, 0.05, 0.055);
+      }
     }
   }
   destination = 'market';
@@ -268,6 +343,7 @@ export function buildVillage(wood: Texture, glass: Texture, softDot: Texture) {
       }
     }
   }
+  destination = 'bakery';
   site(-21, -14, 0);
   add(timber, 0, 1.75, 0, 6, 3.5, 3);
   roof(6, 3, 3.5, 2.3, timber);
@@ -275,6 +351,7 @@ export function buildVillage(wood: Texture, glass: Texture, softDot: Texture) {
   trimEaves(6, 3.35, 1.74);
   sign('BAKERY', 0, 2.82, 1.78, 2.6, 0.64);
 
+  destination = 'market';
   function festoon(width: number, h: number) {
     for (const side of [-1, 1]) {
       add(frame, side * width / 2, h / 2, 0, 0.14, h, 0.14);
@@ -312,35 +389,6 @@ export function buildVillage(wood: Texture, glass: Texture, softDot: Texture) {
     add(slate, 1.63, 3.88, 0, 0.71, 0.36, 0.71, 0, spire);
     add(snow, 1.63, 3.96, 0, 0.58, 0.31, 0.58, 0, spire);
   }
-  // Winter coats, scarves and wool hats give pedestrians a human scale.
-  const skin = paint('#cd906e');
-  function visitor(x: number, z: number, yaw: number, n: number) {
-    site(x, z, yaw);
-    add(shade, 0, 0.025, 0, 1.24, 1, 1.02, 0, patch);
-    const coat = finishes[n % finishes.length], scarf = [gold, cream, red][n % 3];
-    for (const side of [-1, 1]) {
-      add(slate, side * 0.108, 0.38, side * 0.054, 0.16, 0.7, 0.18, 0, cube, -side * 0.18);
-      add(frame, side * 0.108, 0.09, side * 0.115 + 0.04, 0.18, 0.18, 0.29);
-      add(coat, side * 0.244, 1.06, 0.04, 0.18, 0.64, 0.21, side * 0.14, sphere, -0.28);
-      add(frame, side * 0.28, 0.81, 0.135, 0.14, 0.19, 0.15, 0, sphere);
-    }
-    add(coat, 0, 0.97, 0, 0.52, 0.97, 0.41, 0, sphere);
-    add(skin, 0, 1.505, 0, 0.315, 0.39, 0.32, 0, sphere);
-    add(frame, 0, 1.54, -0.06, 0.34, 0.39, 0.29, 0, sphere);
-    add(scarf, 0, 1.332, 0, 0.46, 0.17, 0.4, 0, sphere);
-    add(scarf, 0.11, 1.18, 0.175, 0.115, 0.36, 0.07, 0.12);
-    add(coat, 0, 1.648, 0, 0.382, 0.27, 0.39, 0, sphere);
-    add(scarf, 0, 1.78, 0, 0.13, 0.13, 0.13, 0, sphere);
-  }
-  for (let i = 0; i < 11; i++) {
-    const side = i % 2 ? 1 : -1;
-    visitor(-21 + side * (1.15 + (i % 3) * 0.45), -10 + i * 2, side * 1.35, i);
-  }
-  for (const [i, [x, z]] of [[-9, 4], [-6, -8], [8, 6], [12, -4], [-12, 9], [6, -13], [11, -15], [-14, -4], [6, 11], [-7, 12]].entries()) {
-    visitor(x, z, i * 2.3, i);
-    if (i % 3 !== 0) visitor(x + 0.85, z + 0.36, -1.9, i + 2);
-  }
-
   destination = 'lake';
   site(17.7, 3, 0);
   for (let i = -6; i <= 6; i++) add(timber, i * 0.24, 0.17, 0, 0.225, 0.18, 1.85);
@@ -388,8 +436,8 @@ export function buildVillage(wood: Texture, glass: Texture, softDot: Texture) {
     }
   }
   for (const side of [-1, 1]) {
-    site(side * 10.6, -5.8, -side * 0.7);
-    festoon(7.6, 4.8);
+    site(side * 11.5, -6.8, -side * 0.7);
+    festoon(3.1, 4.8);
     site(side * 8.5, 18.5, 0);
     festoon(9, 5);
   }

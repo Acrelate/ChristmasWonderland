@@ -69,13 +69,34 @@ export function makeWoodTexture() {
 
 /** Warm glowing window with a dark mullion cross. */
 export function makeWindowTexture() {
-  return canvasTexture(128, (ctx, size) => {
+  return canvasTexture(256, (ctx, size) => {
     const gradient = ctx.createRadialGradient(size / 2, size * 0.42, 6, size / 2, size / 2, size * 0.75);
     gradient.addColorStop(0, '#ffe9b8');
     gradient.addColorStop(0.55, '#ffc06a');
     gradient.addColorStop(1, '#c97a2e');
     ctx.fillStyle = gradient;
     ctx.fillRect(0, 0, size, size);
+    // Gathered translucent curtains, dark valance and lamplight at the sill.
+    for (const side of [-1, 1]) {
+      ctx.save();
+      if (side < 0) { ctx.translate(size, 0); ctx.scale(-1, 1); }
+      for (let j = 0; j < 6; j++) {
+        ctx.fillStyle = j % 2 ? 'rgba(118,44,23,0.36)' : 'rgba(161,62,22,0.21)';
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(94 - j * 12, 0);
+        ctx.quadraticCurveTo(82 - j * 10, 78, 38 - j * 5, 158);
+        ctx.lineTo(52 - j * 7, size);
+        ctx.lineTo(0, size);
+        ctx.fill();
+      }
+      ctx.fillStyle = '#81411f';
+      ctx.fillRect(0, 156, 42, 6);
+      ctx.restore();
+    }
+    ctx.fillStyle = '#4f291c';
+    ctx.fillRect(0, 41, size, 5);
+    for (const x of [46, 94, 166, 214]) ctx.fillRect(x, 0, 4, 42);
     ctx.fillStyle = '#2a1a10';
     ctx.fillRect(size / 2 - 3, 0, 6, size);
     ctx.fillRect(0, size / 2 - 3, size, 6);
@@ -83,4 +104,30 @@ export function makeWindowTexture() {
     ctx.lineWidth = 10;
     ctx.strokeRect(0, 0, size, size);
   });
+}
+
+// Seamless running bond with individual fired-clay tones and recessed mortar.
+export function makeBrick() {
+  const rng = mulberry32(31);
+  const map = canvasTexture(512, ctx => {
+    ctx.fillStyle = '#907366';
+    ctx.fillRect(0, 0, 512, 512);
+    for (let row = 0; row < 16; row++) for (let col = -1; col < 8; col++) {
+      const x = col * 64 + row % 2 * 32, y = row * 32;
+      ctx.fillStyle = 'hsl(' + (8 + rng() * 10) + ' 46% ' + (31 + rng() * 13) + '%)';
+      ctx.beginPath();
+      ctx.roundRect(x + 1, y + 1, 62, 30, 3);
+      ctx.fill();
+      ctx.fillStyle = '#3a161859';
+      ctx.fillRect(x + 2, y + 28, 60, 3);
+      ctx.fillStyle = '#ffdcad44';
+      ctx.fillRect(x + 2, y + 1, 60, 2);
+    }
+    for (let j = 0; j < 33000; j++) {
+      ctx.fillStyle = j % 2 ? '#250b0050' : '#ffdfa436';
+      ctx.fillRect(rng() * 512, rng() * 512, 1 + rng() * 2, 1);
+    }
+  });
+  map.wrapS = map.wrapT = RepeatWrapping;
+  return map;
 }

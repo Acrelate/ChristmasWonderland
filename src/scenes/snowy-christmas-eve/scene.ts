@@ -1,9 +1,12 @@
+import { buildInterior } from './interiors';
+import { buildCrowd } from './crowd';
 import {
   AdditiveBlending,
   Color,
   DirectionalLight,
   FogExp2,
   HemisphereLight,
+  Group,
   PCFShadowMap,
   PointLight,
   PerspectiveCamera,
@@ -106,7 +109,8 @@ export function createSnowyChristmasScene(ctx: ViewportContext, hooks: Hooks): S
   const wood = makeWoodTexture(), glass = makeWindowTexture();
   const softDot = makeSoftCircleTexture();
   const village = buildVillage(wood, glass, softDot);
-  scene.add(village.group);
+  const crowd = buildCrowd(softDot);
+  scene.add(village.group, crowd.group);
   const shop = buildShop(wood, glass);
   shop.position.set(18, 0, -8);
   shop.rotation.y = -0.76;
@@ -119,7 +123,7 @@ export function createSnowyChristmasScene(ctx: ViewportContext, hooks: Hooks): S
   const chimneyTop = cabin.chimneyLocal.clone().applyMatrix4(cabin.group.matrixWorld);
 
   for (const [x, z] of [
-    [-4, 16], [4, 16], [-9, 9], [9, 9], [8, -14],
+    [-4, 16], [4, 16], [-9, 9], [9, 9], [6, -14],
   ]) {
     const lantern = buildLantern();
     lantern.position.set(x, heightAt(x, z), z);
@@ -197,13 +201,49 @@ export function createSnowyChristmasScene(ctx: ViewportContext, hooks: Hooks): S
     controls.enabled = true;
     hooks.onCinematicEnd();
   };
-  const tour = interactions(ctx, camera, controls, tree, gifts, cabin, village, pond.group, shop, hooks, finishCinematic, () => cinematic);
-  scene.add(tour.sparks);
+  // Build indoor geometry on first visit and retain it for repeat visits and disposal.
+  const outside = new Group();
+  outside.add(...scene.children.slice());
+  scene.add(outside);
+  type Room = 'hall' | 'bakery';
+  const rooms: Partial<Record<Room, ReturnType<typeof buildInterior>>> = {};
+  let active: ReturnType<typeof buildInterior> | undefined;
+  const fog = scene.fog;
+  function project() {
+    const aspect = camera.aspect;
+    camera.fov = active ? (aspect < 0.9 ? 76 : 51) : aspect < 0.9 ? 65 : aspect < 1.4 ? 52 : 43;
+    camera.updateProjectionMatrix();
+  }
+  function room(key?: Room) {
+    if (active) active.group.visible = false;
+    outside.visible = !key;
+    scene.fog = key ? null : fog;
+    active = undefined;
+    if (key) {
+      if (!rooms[key]) {
+        const inner = buildInterior(key === 'hall' ? 'post' : key, wood, softDot);
+        rooms[key] = inner;
+        scene.add(inner.group);
+      }
+      active = rooms[key];
+      active.group.visible = true;
+    }
+    controls.minDistance = key ? 2.45 : 6;
+    controls.maxDistance = key ? 7.4 : 76;
+    controls.minPolarAngle = key ? 1.26 : 0;
+    controls.maxPolarAngle = key ? 1.71 : Math.PI * 0.499;
+    controls.minAzimuthAngle = key ? -0.68 : -Infinity;
+    controls.maxAzimuthAngle = key ? 0.68 : Infinity;
+    project();
+  }
+  const tour = interactions(ctx, camera, controls, tree, gifts, cabin, village, pond.group, shop, room, hooks, finishCinematic, () => cinematic);
+  outside.add(tour.sparks);
   let capture: ((blob: Blob | null) => void) | undefined;
 
   /* ————— Post-processing: restrained bloom, AgX handles exposure ————— */
   const usePost = ctx.isWebGPU && !new URLSearchParams(window.location.search).has('nopost');
   let economy = false;
+  let lastCrowdTime = 0;
   function createPipeline() {
     const post = new RenderPipeline(renderer);
     const scenePass = pass(scene, camera);
@@ -252,6 +292,12 @@ export function createSnowyChristmasScene(ctx: ViewportContext, hooks: Hooks): S
       snowfall.geometry.instanceCount = hooks.reduced() ? 1200 : economy ? 3500 : 9000;
       clock.time.value = elapsed;
       smoke.update(elapsed);
+      const time = hooks.reduced() ? 0 : elapsed;
+      if (active) active.update(time);
+      else if (time === 0 ? lastCrowdTime !== 0 : Math.abs(time - lastCrowdTime) >= 1 / (economy ? 24 : 48)) {
+        crowd.update(time);
+        lastCrowdTime = time;
+      }
       tree.star.rotation.y = Math.sin(elapsed * 0.4) * 0.3;
       if (cinematic) {
         cinematicT = Math.min(cinematicT + dt, CINEMATIC_END);
@@ -283,9 +329,8 @@ export function createSnowyChristmasScene(ctx: ViewportContext, hooks: Hooks): S
       }
     },
     resize(width, height) {
-      const aspect = width / height;
-      camera.fov = aspect < 0.9 ? 65 : aspect < 1.4 ? 52 : 43;
-      camera.updateProjectionMatrix();
+      camera.aspect = width / height;
+      project();
     },
   };
 }
