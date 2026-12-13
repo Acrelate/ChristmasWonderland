@@ -36,27 +36,29 @@ import {
   createSnowfall,
   createStars,
 } from './fx';
+import { buildVillage } from './village';
 import { makeSoftCircleTexture, makeWindowTexture, makeWoodTexture } from './textures';
 
-interface SceneHooks {
-  onCinematicEnd: () => void;
-}
+import { interactions, type Action, type Hooks } from './interactions';
 
 export interface SnowyEveHandle extends SceneController {
+  act: (action: Action) => void;
+  capture: (done: (blob: Blob | null) => void) => void;
   replay: () => void;
 }
 
 const CINEMATIC_END = 10;
 const SHOTS = [
-  { t: 0, pos: new Vector3(5, 11, 25), target: new Vector3(0, 3.6, 0) },
+  { t: 0, pos: new Vector3(5, 15, 29), target: new Vector3(0, 3.6, 0) },
   { t: 3.6, pos: new Vector3(0, 3.5, 17), target: new Vector3(0, 4.0, 0) },
   { t: 7.0, pos: new Vector3(-3.8, 3.2, 15), target: new Vector3(0, 3.5, 0) },
-  { t: CINEMATIC_END, pos: new Vector3(2.8, 5.6, 18), target: new Vector3(0, 3.5, 0) },
+  { t: 8.6, pos: new Vector3(-2, 5.2, 16), target: new Vector3(-4, 2.8, -2) },
+  { t: CINEMATIC_END, pos: new Vector3(0.6, 8.5, 22.5), target: new Vector3(0, 3.5, 0) },
 ];
 
 const easeInOut = (t: number) => -(Math.cos(Math.PI * t) - 1) / 2;
 
-export function createSnowyChristmasScene(ctx: ViewportContext, hooks: SceneHooks): SnowyEveHandle {
+export function createSnowyChristmasScene(ctx: ViewportContext, hooks: Hooks): SnowyEveHandle {
   const { renderer, bag } = ctx;
   const scene = new Scene();
   scene.background = new Color('#050a13');
@@ -92,6 +94,8 @@ export function createSnowyChristmasScene(ctx: ViewportContext, hooks: SceneHook
   scene.add(tree.group);
 
   const wood = makeWoodTexture(), glass = makeWindowTexture();
+  const village = buildVillage(wood, glass);
+  scene.add(village.group);
   const shop = buildShop(wood, glass);
   shop.position.set(7.3, 0, -4.4);
   shop.rotation.y = -0.76;
@@ -106,7 +110,7 @@ export function createSnowyChristmasScene(ctx: ViewportContext, hooks: SceneHook
   for (const [x, z] of [
     [1.9, 9.8],
     [-1.7, 6.4],
-    [-4.9, 4.2], [4.9, 4.2],
+    [-4.9, 4.2], [4.9, 4.2], [1.1, -8.1],
   ]) {
     const lantern = buildLantern();
     lantern.position.set(x, heightAt(x, z), z);
@@ -119,12 +123,13 @@ export function createSnowyChristmasScene(ctx: ViewportContext, hooks: SceneHook
     [0.2, 1.95, 0.35, '#c69a52'],
     [-1.35, 0.4, 0.4, '#294b68'],
   ];
-  for (const [x, z, size, tint] of giftSpecs) {
+  const gifts = giftSpecs.map(([x, z, size, tint]) => {
     const gift = buildGift(size, tint);
-    gift.position.set(x, heightAt(x, z), z);
-    gift.rotation.y = heightAt(x, z * 3.1) * 8;
-    scene.add(gift);
-  }
+    gift.group.position.set(x, heightAt(x, z), z);
+    gift.group.rotation.y = heightAt(x, z * 3.1) * 8;
+    scene.add(gift.group);
+    return gift;
+  });
 
   scene.add(buildForest());
   scene.add(buildMountains());
@@ -144,7 +149,8 @@ export function createSnowyChristmasScene(ctx: ViewportContext, hooks: SceneHook
   starGlow.position.set(0, 7.4, 0);
   starGlow.scale.set(1.6, 1.6, 1);
   scene.add(starGlow);
-  scene.add(createSnowfall(clock, softDot));
+  const snowfall = createSnowfall(clock, softDot);
+  scene.add(snowfall);
   scene.add(createStars(clock, softDot));
   scene.add(createAurora(clock));
   const auroraB = createAurora(clock, 4.2);
@@ -152,7 +158,8 @@ export function createSnowyChristmasScene(ctx: ViewportContext, hooks: SceneHook
   auroraB.rotation.x = 0.35;
   auroraB.rotation.z = -0.1;
   scene.add(auroraB);
-  scene.add(createIcePond(ctx.isWebGPU && !new URLSearchParams(window.location.search).has('noice')));
+  const pond = createIcePond(ctx.isWebGPU && !new URLSearchParams(window.location.search).has('noice'));
+  scene.add(pond);
   const smoke = createSmoke(chimneyTop, softDot);
   scene.add(smoke.group);
 
@@ -176,16 +183,15 @@ export function createSnowyChristmasScene(ctx: ViewportContext, hooks: SceneHook
     controls.enabled = true;
     hooks.onCinematicEnd();
   };
-  // A deliberate drag hands the camera over immediately.
-  for (const event of ['pointerdown', 'wheel']) {
-    ctx.canvas.addEventListener(event, finishCinematic, true);
-    bag.onDispose(() => ctx.canvas.removeEventListener(event, finishCinematic, true));
-  }
+  const tour = interactions(ctx, camera, controls, tree, gifts, cabin, village, pond, shop, hooks, finishCinematic, () => cinematic);
+  scene.add(tour.sparks);
+  let capture: ((blob: Blob | null) => void) | undefined;
 
   /* ————— Post-processing: restrained bloom, AgX handles exposure ————— */
   // PostProcessing's async pass chain is unreliable on the WebGL2 backend;
   // that path renders directly (AgX still applies) and keeps all node materials.
   const usePost = ctx.isWebGPU && !new URLSearchParams(window.location.search).has('nopost');
+  let economy = false;
   const post = new PostProcessing(renderer);
   const scenePass = pass(scene, camera);
   const sceneColor = scenePass.getTextureNode();
@@ -197,12 +203,16 @@ export function createSnowyChristmasScene(ctx: ViewportContext, hooks: SceneHook
   return {
     scene,
     camera,
+    act: tour.act,
+    capture(done) { capture = done; },
     seek(time) {
+      tour.reset();
       cinematicT = Math.max(0, time);
       cinematic = true;
       controls.enabled = false;
     },
     replay() {
+      tour.reset();
       cinematic = true;
       cinematicT = 0;
       controls.enabled = false;
@@ -211,6 +221,12 @@ export function createSnowyChristmasScene(ctx: ViewportContext, hooks: SceneHook
       camera.lookAt(SHOTS[0].target);
     },
     update(dt, elapsed) {
+      if (hooks.reduced() && cinematic) tour.act('skip');
+      if (economy !== hooks.economy()) {
+        economy = hooks.economy();
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, economy ? 1 : 1.75));
+      }
+      snowfall.geometry.instanceCount = hooks.reduced() ? 1200 : economy ? 3500 : 9000;
       clock.time.value = elapsed;
       smoke.update(elapsed);
       tree.star.rotation.y = Math.sin(elapsed * 0.4) * 0.3;
@@ -226,12 +242,16 @@ export function createSnowyChristmasScene(ctx: ViewportContext, hooks: SceneHook
         camera.lookAt(target);
         controls.target.copy(target);
         if (cinematicT >= CINEMATIC_END) finishCinematic();
-      } else {
-        controls.update();
-      }
+      } else tour.update(dt);
     },
-    render() {
-      return usePost ? post.renderAsync() : renderer.render(scene, camera);
+    async render() {
+      if (usePost && !economy) await post.renderAsync();
+      else renderer.render(scene, camera);
+      if (capture) {
+        const done = capture;
+        capture = undefined;
+        try { ctx.canvas.toBlob(done); } catch { done(null); }
+      }
     },
     resize(width, height) {
       const aspect = width / height;

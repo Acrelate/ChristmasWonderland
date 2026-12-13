@@ -10,6 +10,7 @@ export function disposeObject(root: Object3D) {
       geometry?: { dispose: () => void };
       material?: Material | Material[];
     };
+    if ('isInstancedMesh' in object && 'dispose' in object && typeof object.dispose === 'function') object.dispose();
     if (mesh.geometry) geometries.add(mesh.geometry);
     const list = Array.isArray(mesh.material) ? mesh.material : mesh.material ? [mesh.material] : [];
     for (const material of list) materials.add(material);

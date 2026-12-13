@@ -10,7 +10,6 @@ import {
   Snowflake,
   Volume2,
   VolumeX,
-  X,
 } from 'lucide-react';
 import { Link } from 'react-router';
 import type { RegisteredScene } from '@/app/scene-types';
@@ -26,12 +25,10 @@ export default function SceneShell({ scene }: { scene: RegisteredScene }) {
   const [error, setError] = useState<string | null>(null);
   const [replayToken, setReplayToken] = useState(0);
   const [cinematicEnded, setCinematicEnded] = useState(false);
-  const [blessingDismissed, setBlessingDismissed] = useState(false);
 
   const replay = useCallback(() => {
     setReplayToken((token) => token + 1);
     setCinematicEnded(false);
-    setBlessingDismissed(false);
     setPaused(false);
   }, []);
 
@@ -42,7 +39,8 @@ export default function SceneShell({ scene }: { scene: RegisteredScene }) {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.repeat) return;
+      if (event.repeat || event.target instanceof HTMLInputElement ||
+        (event.key === ' ' && event.target instanceof HTMLButtonElement)) return;
       switch (event.key.toLowerCase()) {
         case ' ':
           event.preventDefault();
@@ -68,6 +66,8 @@ export default function SceneShell({ scene }: { scene: RegisteredScene }) {
 
   const runtime = useMemo<SceneRuntime>(
     () => ({
+      ready,
+      setMuted,
       paused,
       muted,
       hudVisible,
@@ -79,7 +79,7 @@ export default function SceneShell({ scene }: { scene: RegisteredScene }) {
       setCinematicEnded,
       reportError: setError,
     }),
-    [paused, muted, hudVisible, backend, replayToken, cinematicEnded],
+    [ready, paused, muted, hudVisible, backend, replayToken, cinematicEnded],
   );
 
   const { meta, Component: SceneComponent } = scene;
@@ -175,20 +175,10 @@ export default function SceneShell({ scene }: { scene: RegisteredScene }) {
               </div>
             </div>
 
-            <div className="absolute inset-x-0 bottom-0 z-10 flex items-end justify-between gap-3 p-4 sm:p-5">
-              <p className="hud-panel hidden rounded-xl px-3.5 py-2 text-[11px] text-ink-secondary md:block">
-                {meta.hint}
-              </p>
-              <div className="flex items-center gap-2">
-                <span className="hidden gap-1.5 lg:flex">
-                  <span className="hud-key">SPACE</span>
-                  <span className="hud-key">M</span>
-                  <span className="hud-key">F</span>
-                  <span className="hud-key">H</span>
-                  <span className="hud-key">R</span>
-                </span>
+            <div className="absolute inset-x-0 bottom-0 z-10 flex items-end justify-end gap-3 pointer-events-none p-4 sm:p-5">
+              <div className="pointer-events-auto">
                 <button onClick={replay} className="hud-button hud-panel rounded-xl text-[12px]">
-                  <RotateCcw className="size-3.5" /> Replay cinematic
+                  <RotateCcw className="size-3.5" /> 重播开场
                 </button>
               </div>
             </div>
@@ -206,24 +196,7 @@ export default function SceneShell({ scene }: { scene: RegisteredScene }) {
           </button>
         )}
 
-        {/* Blessing, revealed after the cinematic */}
-        {hudVisible && cinematicEnded && !blessingDismissed && !error && (
-          <div className="fade-slow pointer-events-none absolute inset-x-0 bottom-16 z-10 flex flex-col items-center gap-2 px-6 text-center opacity-100 sm:bottom-24">
-            <p className="text-[clamp(1rem,1.8vw,1.45rem)] font-medium tracking-[0.08em] text-white/95">
-              Merry Christmas
-            </p>
-            <p className="blessing text-[clamp(0.85rem,1.5vw,1.05rem)] leading-relaxed text-white/75">
-              但愿这个冬天，爱与好运同在。祝眉目舒展，顺问冬安。
-            </p>
-            <button
-              className="hud-button pointer-events-auto mt-1 opacity-50 hover:opacity-100"
-              onClick={() => setBlessingDismissed(true)}
-              aria-label="Dismiss blessing"
-            >
-              <X className="size-3.5" />
-            </button>
-          </div>
-        )}
+
       </div>
     </SceneRuntimeContext.Provider>
   );

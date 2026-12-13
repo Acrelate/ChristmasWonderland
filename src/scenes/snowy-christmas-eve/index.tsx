@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Camera, Compass, Settings2, X, ArrowLeft, Star, Gift, SkipForward } from 'lucide-react';
+import { views, type Action, type Place } from './interactions';
 import ThreeWebGPUViewport, {
   type ViewportContext,
 } from '@/engine/three/ThreeWebGPUViewport';
@@ -10,12 +12,22 @@ export default function SnowyChristmasEveScene() {
   const runtime = useSceneRuntime();
   const soundRef = useRef<SoundscapeController | null>(null);
   const handleRef = useRef<SnowyEveHandle | null>(null);
-  const endRef = useRef(runtime.setCinematicEnded);
-  endRef.current = runtime.setCinematicEnded;
+  const [panel, setPanel] = useState<Place | 'gift' | null>(null);
+  const [menu, setMenu] = useState<'views' | 'settings' | null>(null);
+  const [notice, setNotice] = useState('');
+  const [reduced, setReduced] = useState(() => matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const [economy, setEconomy] = useState(false);
+  const state = useRef({ runtime, reduced, economy });
+  state.current = { runtime, reduced, economy };
 
   const setup = useCallback((ctx: ViewportContext) => {
     const handle = createSnowyChristmasScene(ctx, {
-      onCinematicEnd: () => endRef.current(true),
+      onCinematicEnd: () => state.current.runtime.setCinematicEnded(true),
+      onPanel: key => { setPanel(key); setMenu(null); },
+      paused: () => state.current.runtime.paused,
+      economy: () => state.current.economy,
+      reduced: () => state.current.reduced,
+      chime: () => soundRef.current?.chime(),
     });
     handleRef.current = handle;
     return handle;
@@ -31,14 +43,53 @@ export default function SnowyChristmasEveScene() {
   }, []);
 
   useEffect(() => {
-    void soundRef.current?.setMuted(runtime.muted);
+    let cancelled = false;
+    void soundRef.current?.setMuted(runtime.muted).catch(() => {
+      if (!cancelled) {
+        state.current.runtime.setMuted(true);
+        setNotice('未能开启声音，请重试');
+      }
+    });
+    return () => { cancelled = true; };
   }, [runtime.muted]);
 
   useEffect(() => {
     handleRef.current?.replay();
   }, [runtime.replayToken]);
 
-  return (
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(''), 2800);
+    return () => clearTimeout(timer);
+  }, [notice]);
+
+  useEffect(() => {
+    function escape(event: KeyboardEvent) {
+      if (event.key !== 'Escape') return;
+      if (menu) setMenu(null);
+      else handleRef.current?.act('back');
+    }
+    window.addEventListener('keydown', escape);
+    return () => window.removeEventListener('keydown', escape);
+  }, [menu]);
+
+  function act(action: Action) {
+    setMenu(null);
+    handleRef.current?.act(action);
+  }
+  function capture() {
+    handleRef.current?.capture(blob => {
+      if (!blob) return setNotice('截图失败，请重试');
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = 'Christmas-Wonderland.png';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+      setNotice('已生成无界面截图');
+    });
+  }
+
+  return <>
     <ThreeWebGPUViewport
       setup={setup}
       paused={runtime.paused}
@@ -46,5 +97,51 @@ export default function SnowyChristmasEveScene() {
       onReady={runtime.setReady}
       onError={runtime.reportError}
     />
-  );
+    {runtime.ready && runtime.hudVisible && (
+      <div className="winter-tools">
+        {notice && <div role="status" className="hud-panel winter-note">{notice}</div>}
+        {menu ? (
+          <section className="hud-panel winter-card">
+            <header>{menu === 'views' ? '探索小镇' : '场景设置'}
+              <button className="hud-button" aria-label="关闭菜单" onClick={() => setMenu(null)}><X /></button>
+            </header>
+            {menu === 'views' ? (
+              <div className="grid grid-cols-2 gap-1">
+                {(Object.keys(views) as Place[]).map(place =>
+                  <button key={place} disabled={runtime.paused} className="hud-button" onClick={() => act(place)}>{views[place][0]}</button>)}
+                <button className="hud-button" disabled={runtime.paused} onClick={() => act('gift')}><Gift />打开礼物</button>
+                <button className="hud-button" disabled={runtime.paused} onClick={() => act('star')}><Star />点亮星星</button>
+              </div>
+            ) : <>
+              <p>{runtime.backend === 'webgpu' ? 'WebGPU · 辉光与冰面反射可用' : 'WebGL2 · 精简冰面与灯光'}</p>
+              <label className="flex items-center gap-2 pt-3"><input type="checkbox" checked={economy}
+                onChange={e => setEconomy(e.target.checked)} />轻量画质 · 减少雪花，关闭辉光</label>
+              <label className="flex items-center gap-2 py-3"><input type="checkbox" checked={reduced}
+                onChange={e => setReduced(e.target.checked)} />减少动态效果，跳过开场</label>
+              <p>拖动环视，滚轮或双指缩放。点星星、礼物、木屋或邮局探索。按 H 隐藏界面，按 R 重播。</p>
+            </>}
+          </section>
+        ) : panel && (
+          <section className="hud-panel winter-card" aria-live="polite">
+            <header>{panel === 'gift' ? 'Merry Christmas' : views[panel][0]}
+              <button className="hud-button" onClick={() => act('back')}>
+                {panel === 'gift' ? <><X />关闭</> : <><ArrowLeft />返回</>}
+              </button>
+            </header>
+            <p>{panel === 'gift' ? '但愿这个冬天，爱与好运同在。祝眉目舒展，顺问冬安。' : views[panel][1]}</p>
+          </section>
+        )}
+        <div className="hud-panel flex items-center rounded-xl p-1">
+          {!runtime.cinematicEnded &&
+            <button className="hud-button" disabled={runtime.paused} onClick={() => act('skip')}><SkipForward />跳过</button>}
+          <button className="hud-button" aria-expanded={menu === 'views'} onClick={() => setMenu(menu === 'views' ? null : 'views')}>
+            <Compass />探索
+          </button>
+          <button className="hud-button" disabled={runtime.paused} title="保存无界面截图" aria-label="截图" onClick={capture}><Camera /></button>
+          <button className="hud-button" aria-label="设置" aria-expanded={menu === 'settings'}
+            onClick={() => setMenu(menu === 'settings' ? null : 'settings')}><Settings2 /></button>
+        </div>
+      </div>
+    )}
+  </>;
 }

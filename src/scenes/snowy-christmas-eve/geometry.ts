@@ -20,7 +20,8 @@ import {
   Vector3,
 } from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { color, mix, mx_noise_float, positionWorld } from 'three/tsl';
+import { lanes } from './village';
+import { vec2, color, mix, mx_noise_float, positionWorld } from 'three/tsl';
 import { mulberry32 } from './textures';
 
 let rng = mulberry32(20261225);
@@ -55,7 +56,7 @@ const smooth = (a: number, b: number, x: number) => {
 /** Flat near the village, gently rolling towards the forest. */
 export function heightAt(x: number, z: number) {
   const distance = Math.hypot(x, z);
-  const mask = smooth(10, 28, distance);
+  const mask = smooth(16, 30, distance);
   if (Math.hypot(x - 11, z - 2) < 5.6) return 0;
   return (valueNoise(x * 0.09, z * 0.09) - 0.5) * 3.2 * mask + (valueNoise(x * 0.6, z * 0.6) - 0.5) * 0.1;
 }
@@ -73,7 +74,15 @@ function snowMaterial() {
   const street = p.x.abs().add(edge).smoothstep(1.35, 1.55).oneMinus()
     .mul(p.y.smoothstep(3.8, 4.4)).mul(p.y.smoothstep(15, 18).oneMinus());
   const compact = mix(color('#8496ac'), color('#b9c9df'), drift);
-  material.colorNode = mix(base.add(glint), compact, ring.max(street));
+  let path = ring.max(street);
+  for (const [x, z, endX, endZ] of lanes) {
+    const offset = p.sub(vec2(x, z));
+    const delta = vec2(endX - x, endZ - z);
+    const t = offset.dot(delta).div(delta.dot(delta)).clamp(0, 1);
+    const dist = offset.sub(delta.mul(t)).length();
+    path = path.max(dist.add(edge).smoothstep(0.63, 0.85).oneMinus());
+  }
+  material.colorNode = mix(base.add(glint), compact, path);
   return material;
 }
 
@@ -166,6 +175,7 @@ export function buildChristmasTree() {
   }
 
   // Fairy lights: HDR colors so the bloom pass picks them up, not the snow.
+  const bulbs: Mesh[] = [];
   const bulbGeometry = new SphereGeometry(0.049, 8, 6);
   const warmBulb = new MeshBasicNodeMaterial();
   warmBulb.colorNode = color('#ffd9a0').mul(2.6);
@@ -177,6 +187,7 @@ export function buildChristmasTree() {
     const r = (2.32 * (1 - t) + 0.2) * 1.04;
     const bulb = new Mesh(bulbGeometry, i % 6 === 0 ? coolBulb : warmBulb);
     bulb.position.set(Math.cos(angle) * r, 0.95 + t * 5.9, Math.sin(angle) * r);
+    bulbs.push(bulb);
     group.add(bulb);
   }
 
@@ -205,7 +216,7 @@ export function buildChristmasTree() {
   starLight.position.set(0, 7.4, 0);
   group.add(starLight);
 
-  return { group, star };
+  return { group, star, bulbs };
 }
 
 /* ————— Lantern-lit cabin ————— */
@@ -295,7 +306,7 @@ export function buildCabin(woodMap: Texture, windowMap: Texture) {
   porchLight.position.set(0, 2.0, 2.3);
   group.add(porchLight);
 
-  return { group, chimneyLocal: new Vector3(1.2, 4.55, -0.6) };
+  return { group, windowMaterial, chimneyLocal: new Vector3(1.2, 4.55, -0.6) };
 }
 
 /* ————— Path lanterns ————— */
@@ -346,10 +357,15 @@ export function buildGift(size: number, tint: string) {
   bandB.position.y = size * 0.36;
   group.add(bandB);
   const bow = new Mesh(new TorusGeometry(size * 0.15, size * 0.04, 6, 14), ribbon);
-  bow.position.y = size * 0.76;
+  const hinge = new Group();
+  hinge.position.set(0, size * 0.72, -size / 2);
+  const lid = new Mesh(new BoxGeometry(size * 1.08, size * 0.16, size * 1.08), paper);
+  lid.position.set(0, size * 0.08, size / 2);
+  bow.position.set(0, size * 0.19, size / 2);
   bow.rotation.x = Math.PI / 2;
-  group.add(bow);
-  return group;
+  hinge.add(lid, bow);
+  group.add(hinge);
+  return { group, hinge };
 }
 
 /* ————— Distant forest (instanced) ————— */
@@ -422,7 +438,7 @@ export function buildPath() {
   const drifts = [];
   for (let i = 0; i < 112; i++) {
     const a = i * Math.PI / 56;
-    if (Math.cos(a) > 0.94 || Math.abs(Math.cos(a) + 0.48) < 0.24) continue;
+    if (Math.abs(Math.cos(a)) > 0.94 || Math.abs(Math.cos(a) - 0.31) < 0.18 || (Math.sin(a) < 0 && Math.abs(Math.cos(a)) < 0.17) || Math.abs(Math.cos(a) + 0.48) < 0.24) continue;
     const x = 6.35 * Math.sin(a), z = 6.35 * Math.cos(a);
     drifts.push(new SphereGeometry(1, 10, 6).scale(0.48, rand(0.1, 0.24), 0.26)
       .rotateY(a).translate(x, heightAt(x, z), z));

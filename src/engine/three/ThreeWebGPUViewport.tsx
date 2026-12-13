@@ -167,9 +167,11 @@ export default function ThreeWebGPUViewport({
         const loop = (now: number) => {
           if (disposed) return;
           frameId = requestAnimationFrame(loop);
-          const dt = Math.min((now - last) / 1000, 0.05);
+          if (active) return;
+          // Account for skipped frames on slow devices without jumping after tab suspension.
+          const dt = Math.max(0, Math.min((now - last) / 1000, 0.25));
           last = now;
-          if (active || (announced && pausedRef.current)) return;
+          if (announced && pausedRef.current) return;
           void draw(pausedRef.current ? 0 : dt).catch(fail);
         };
         // Deterministic stepping for QA/recording and throttled embedded browsers.

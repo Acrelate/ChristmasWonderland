@@ -3,6 +3,8 @@ import { createContext, useContext } from 'react';
 export type RenderBackend = 'webgpu' | 'webgl2';
 
 export interface SceneRuntime {
+  ready: boolean;
+  setMuted: (muted: boolean) => void;
   paused: boolean;
   muted: boolean;
   hudVisible: boolean;

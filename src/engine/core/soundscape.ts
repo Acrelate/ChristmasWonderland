@@ -31,6 +31,7 @@ export class SoundscapeController {
   private reverbSend: GainNode | null = null;
   private motifTimer: ReturnType<typeof setInterval> | null = null;
   private nextMotifStart = 0;
+  private revision = 0;
   private started = false;
 
   get isMuted() {
@@ -182,10 +183,12 @@ export class SoundscapeController {
 
   /** Called from a user gesture; safe to call repeatedly. */
   async setMuted(muted: boolean) {
+    const revision = ++this.revision;
+    if (this.motifTimer) clearInterval(this.motifTimer);
+    this.motifTimer = null;
     if (muted) {
       if (this.ctx) await this.ctx.suspend();
-      if (this.motifTimer) clearInterval(this.motifTimer);
-      this.motifTimer = null;
+      if (revision !== this.revision) return;
       this.started = false;
       return;
     }
@@ -194,13 +197,21 @@ export class SoundscapeController {
       this.buildGraph(this.ctx);
     }
     await this.ctx.resume();
+    if (revision !== this.revision) return;
     this.nextMotifStart = Math.max(this.nextMotifStart, this.ctx.currentTime + 0.4);
     this.scheduleMotif();
     this.motifTimer = setInterval(() => this.scheduleMotif(), 500);
     this.started = true;
   }
 
+  chime() {
+    if (!this.started || !this.ctx || !this.master) return;
+    const ctx = this.ctx;
+    [76, 83, 88].forEach((note, i) => this.pluck(ctx, this.master!, midiToHz(note), ctx.currentTime + i * 0.12, 0.9, 0.09));
+  }
+
   async dispose() {
+    ++this.revision;
     if (this.motifTimer) clearInterval(this.motifTimer);
     this.motifTimer = null;
     this.started = false;
