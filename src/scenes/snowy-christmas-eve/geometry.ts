@@ -262,9 +262,9 @@ export function buildChristmasTree(fir: Texture) {
 
 export function buildCabin(maps: Surfaces) {
   const group = new Group();
-  const timber = new MeshStandardNodeMaterial({ map: maps.wood, normalMap: maps.woodNormal, roughness: 0.85 });
+  const timber = new MeshStandardNodeMaterial({ map: maps.planks.diffuse ?? maps.wood, normalMap: maps.planks.normal ?? maps.woodNormal, roughness: 0.85 });
   const darkWood = new MeshStandardNodeMaterial({ color: new Color('#2c1e12'), roughness: 0.9 });
-  const roofMat = new MeshStandardNodeMaterial({ color: new Color('#2c3644'), roughness: 0.8 });
+  const roofMat = new MeshStandardNodeMaterial({ map: maps.tiles.diffuse, normalMap: maps.tiles.normal, color: '#acb9cd', roughness: 0.76 });
   const snowMat = new MeshStandardNodeMaterial({ color: new Color('#e6eef8'), roughness: 0.9 });
 
   const walls = new Mesh(new BoxGeometry(4.4, 2.7, 3.4), timber);
@@ -313,7 +313,7 @@ export function buildCabin(maps: Surfaces) {
   group.add(chimneyLip);
 
   // Two glowing windows and a door on the front wall.
-  const windowMaterial = glazing(maps.atlas, 'cabin');
+  const windowMaterial = glazing(maps, 'cabin');
   for (const x of [-1.15, 1.15]) {
     const frame = new Mesh(new BoxGeometry(0.95, 1.05, 0.07), darkWood);
     frame.position.set(x, 1.5, 1.72);
@@ -496,7 +496,7 @@ function spruceGeometry(detail: number) {
   return geo;
 }
 
-export function buildForest(fir: Texture) {
+export function buildForest({ fir, bark: pine }: Surfaces) {
   const group = new Group();
   const random = mulberry32(752);
   const material = new MeshStandardNodeMaterial({
@@ -511,7 +511,7 @@ export function buildForest(fir: Texture) {
   distant.colorNode = mix(color('#0b2034'), color('#486686'), needle.g.mul(2.1));
   distant.opacityNode = needle.a;
   const trunk = new CylinderGeometry(0.044, 0.202, 10.6, 7).translate(0, 4.58, 0);
-  const bark = new MeshStandardNodeMaterial({ color: '#4d3429', roughness: 1 });
+  const bark = new MeshStandardNodeMaterial({ map: pine.diffuse, normalMap: pine.normal, color: pine.diffuse ? '#e3dbd0' : '#4d3429', roughness: 0.93 });
   const dummy = new Object3D();
   const bands: [number, number][][] = [[], [], []];
   // Near trees occupy gaps beside the houses, around the water and along the path.
@@ -635,12 +635,12 @@ export function buildPath() {
 
 export function buildShop(maps: Surfaces) {
   const group = new Group();
-  const timber = new MeshStandardNodeMaterial({ map: maps.wood, normalMap: maps.woodNormal });
+  const timber = new MeshStandardNodeMaterial({ map: maps.planks.diffuse ?? maps.wood, normalMap: maps.planks.normal ?? maps.woodNormal });
   const spruce = new MeshStandardNodeMaterial({ color: '#174943' });
   const red = new MeshStandardNodeMaterial({ color: '#ad2937' });
   const cream = new MeshStandardNodeMaterial({ color: '#ffe7c4' });
   const snow = new MeshStandardNodeMaterial({ color: '#e2efff', roughness: 0.95 });
-  const window = glazing(maps.atlas, 'shop');
+  const window = glazing(maps, 'shop');
   const bulb = new MeshBasicNodeMaterial({ color: new Color('#ffcb71').multiplyScalar(3) });
   const cube = new BoxGeometry();
   function block(mat: MeshStandardNodeMaterial | MeshBasicNodeMaterial, x: number, y: number, z: number, w: number, h: number, d: number) {

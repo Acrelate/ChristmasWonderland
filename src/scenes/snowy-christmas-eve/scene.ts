@@ -135,7 +135,7 @@ export async function createSnowyChristmasScene(ctx: ViewportContext, hooks: Hoo
   }
 
   const softDot = makeSoftCircleTexture();
-  const village = buildVillage(maps, heightAt, light, props);
+  const village = buildVillage(maps, heightAt, light, props, bag);
   const crowd = buildCrowd(softDot);
   scene.add(village.group, crowd.group);
   const shop = buildShop(maps);
@@ -189,7 +189,7 @@ export async function createSnowyChristmasScene(ctx: ViewportContext, hooks: Hoo
     return gift;
   });
 
-  const forest = buildForest(maps.fir);
+  const forest = buildForest(maps);
   scene.add(forest.group);
   bag.onDispose(forest.dispose);
   scene.add(buildMountains());
@@ -424,6 +424,7 @@ export async function createSnowyChristmasScene(ctx: ViewportContext, hooks: Hoo
         if (cinematicT >= CINEMATIC_END) finishCinematic();
       } else tour.update(dt);
       roaming = !active && !cinematic && tour.isRoaming();
+      if (!active && !cinematic) village.updateProps(camera.position, economy);
       project(dt);
     },
     render() {

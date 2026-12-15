@@ -1,4 +1,5 @@
-import type { VillageProps } from './props';
+import type { DisposableBag } from '@/engine/core/disposable';
+import { localProps, type VillageProps } from './props';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import type { Footprint } from './navigation';
 import type { LightVolume } from './lightvolume';
@@ -23,8 +24,10 @@ export const trailLights = Array.from({ length: 6 }, (_, i) =>
 
 // `light` receives the fixed emitters and the buildings that block them, for
 // the baked light volume.
-export function buildVillage(maps: Surfaces, terrain: (x: number, z: number) => number, volume: LightVolume, props: VillageProps) {
+export function buildVillage(maps: Surfaces, terrain: (x: number, z: number) => number, volume: LightVolume, props: VillageProps, bag: DisposableBag) {
   const result = new Group();
+  const details = localProps(result, volume, bag);
+  const fires: Vector3[] = [];
   const cube = new BoxGeometry();
   const moulding = new RoundedBoxGeometry(1, 1, 1, 1, 0.066);
   const { wood } = maps;
@@ -44,8 +47,8 @@ export function buildVillage(maps: Surfaces, terrain: (x: number, z: number) => 
   const paint = (color: string) => new MeshStandardNodeMaterial({ color, roughness: 0.85 });
   const snow = paint('#e4efff'), frame = paint('#4e2a20'), cream = paint('#ffddaf');
   const spruce = paint('#18544d'), red = paint('#ae2e36'), copper = paint('#425965');
-  const pane = glazing(maps.atlas, 'house');
-  const postWindow = glazing(maps.atlas, 'post');
+  const pane = glazing(maps, 'house');
+  const postWindow = glazing(maps, 'post');
   const light = new MeshBasicNodeMaterial({ color: new Color('#ffbd65').multiplyScalar(3.4) });
   const random = mulberry32(421);
   const ice = new MeshStandardNodeMaterial({ color: '#badbee', roughness: 0.21 });
@@ -96,6 +99,14 @@ export function buildVillage(maps: Surfaces, terrain: (x: number, z: number) => 
     origin.rotation.y = yaw;
     origin.updateMatrix();
   }
+  function detail(id: string, x: number, y: number, z: number, scale = 1, yaw = 0, pitch = 0) {
+    details.put(id, origin.matrix, destination, x, y, z, scale, yaw, pitch);
+  }
+  function pool(x: number, y: number, z: number, intensity: number) {
+    const at = new Vector3(x, y, z).applyMatrix4(origin.matrix);
+    lamps.push(at);
+    volume.emit({ x: at.x, y: at.y, z: at.z, r: 1, g: 0.43, b: 0.14, intensity, range: 4.2 });
+  }
   function add(mat: Material, x: number, y: number, z: number,
     w: number, h: number, d: number, roll = 0, geo: BufferGeometry = cube, pitch = 0) {
     if (geo === sphere && w < 0.19) geo = bead;
@@ -140,13 +151,18 @@ export function buildVillage(maps: Surfaces, terrain: (x: number, z: number) => 
       add(light, width * t / 2, y - sag * (1 - t * t), z, 0.059, 0.091, 0.059, 0, sphere);
     }
   }
+  const tiles = new MeshStandardNodeMaterial({ map: maps.tiles.diffuse, normalMap: maps.tiles.normal, roughness: 0.72, color: '#8594a9' });
   function roof(width: number, depth: number, base: number, rise: number, mat: Material) {
     add(mat, 0, base, 0, width, rise, depth, 0, attic);
     const angle = Math.atan2(rise, width / 2);
     const span = Math.hypot(width / 2, rise) + 0.38;
     for (const side of [-1, 1]) {
       const x = side * width / 4;
-      add(frame, x, base + rise / 2, 0, span, 0.14, depth + 0.54, -side * angle);
+      add(tiles, x, base + rise / 2, 0, span, 0.16, depth + 0.64, -side * angle);
+      add(frame, x, base + rise / 2 - 0.093, depth / 2 + 0.25, span, 0.12, 0.13, -side * angle, moulding);
+      for (let j = -2; j <= 2; j++) {
+        add(timber, side * (width / 2 - 0.08), base - 0.129, j * depth / 4.8, 0.56, 0.145, 0.16, -side * angle, moulding);
+      }
       add(snow, x, base + rise / 2 + 0.17, 0, span + 0.06, 0.18, depth + 0.62, -side * angle, roofSnow);
       // Snow collects in uneven pillows where the roof overhangs the gable.
       const count = Math.ceil(span * 1.85);
@@ -205,13 +221,18 @@ export function buildVillage(maps: Surfaces, terrain: (x: number, z: number) => 
   if (maps.woodNormal) timber.normalNode = normalMap(texture(maps.woodNormal, woodUV).rgb);
   const gold = new MeshStandardNodeMaterial({ color: '#e4ad58', roughness: 0.23, metalness: 0.75 });
   const slate = paint('#394759');
-  const siding = (tint: string) => {
+  const weather = texture(maps.painted.diffuse ?? wood, woodUV).rgb;
+  const stain = positionWorld.y.smoothstep(0.15, 2.3).mul(0.35).add(0.65);
+  frame.colorNode = color('#6e412c').mul(weather.r.mul(2.7).add(0.39)).mul(stain);
+  if (maps.painted.normal) frame.normalNode = normalMap(texture(maps.painted.normal, woodUV).rgb, vec2(0.58));
+  const siding = (tint: string, pair = maps.painted) => {
     const mat = paint(tint);
-    mat.colorNode = color(tint).mul(grain.r.mul(5.5).add(0.42));
-    mat.normalNode = timber.normalNode;
+    const surface = texture(pair.diffuse ?? wood, brickUV).rgb;
+    mat.colorNode = color(tint).mul(surface.g.mul(2.4).add(0.38)).mul(stain);
+    mat.normalNode = pair.normal ? normalMap(texture(pair.normal, brickUV).rgb) : timber.normalNode;
     return mat;
   };
-  const finishes = [brick, siding('#397068'), timber, siding('#516782'), siding('#ad3e3b'), siding('#eed1a2')];
+  const finishes = [brick, siding('#397068'), timber, siding('#617b9a', maps.blue), siding('#ad3e3b'), siding('#dec294', maps.plaster)];
   // Terraced streets enclose the square. Each plot has a shop and upper flats.
   function terrace(x: number, z: number, yaw: number, i: number) {
     const h = 5.8 + i % 3 * 1.25 + Math.sin(x * 17 + z) * 0.35;
@@ -249,6 +270,14 @@ export function buildVillage(maps: Surfaces, terrain: (x: number, z: number) => 
     add(timber, 0, 2.48, 1.69, 4.08, 0.17, 0.23);
     add(i % 3 ? spruce : red, 0, 0.99, 1.747, 0.8, 1.716, 0.081);
     add(pane, 0, 1.43, 1.793, 0.56, 0.65, 0.036);
+    for (const x of [-0.174, 0.174]) {
+      add(frame, x, 0.52, 1.8, 0.3, 0.65, 0.05, 0, moulding);
+      add(i % 3 ? spruce : red, x, 0.52, 1.826, 0.24, 0.55, 0.04, 0, moulding);
+    }
+    if (i % 3 === 0) {
+      detail('street_lamp_02', -0.57, 1.96, 1.89, 0.56);
+      pool(-0.57, 2.34, 2.24, 4);
+    }
     add(gold, 0.28, 0.91, 1.806, 0.085, 0.086, 0.065, 0, sphere);
     for (const side of [-1, 1]) {
       for (const offset of [0.58, 1.765]) {
@@ -501,6 +530,14 @@ export function buildVillage(maps: Surfaces, terrain: (x: number, z: number) => 
         place(props.barrel, 1.68, 0, 0.54, 0.94);
         solid(0.7, 0.7, 1.62, 0.54, 1.68);
       }
+      const candle = i % 2 ? 'wooden_lantern_01' : 'Lantern_01';
+      detail(candle, -0.82, 0.98, 0.627, i % 2 ? 0.85 : 1.35, 0.28);
+      pool(-0.82, 1.14, 0.627, 1.1);
+      if (k === 1) detail('wicker_basket_01', 0.51, 0.98, 0.2, 1.29);
+      if (k === 2) detail('CheeseBox_01', 0.56, 0.979, 0.586, 1.52, -0.12);
+      if (i % 2) detail('wooden_stool_01', -1.64, 0, 0.32, 1, i * 0.48);
+      for (const x of [-1.26, -1.16, 0.98, 1.19, 1.29]) icicle(x, 2.23, 1.04);
+      add(snow, 0, 2.73, 1.03, 1.76, 0.08, 0.16, 0, roofSnow);
       add(boards[k], 0, 2.5, 1.03, 1.68, 0.42, 0.09);
       for (let j = -5; j <= 5; j++) {
         add(j % 2 ? cream : trim, j * 0.245, 2.09, 0.99, 0.245, 0.24, 0.1);
@@ -515,6 +552,15 @@ export function buildVillage(maps: Surfaces, terrain: (x: number, z: number) => 
         }
       }
     }
+  }
+  // Keep the six walking stops clear along the centre of the market.
+  for (const [x, z] of [[-22.62, 12.72], [-19.56, 5.36], [-22.45, -5.25], [5.68, 12.3]]) {
+    site(x, z, 0);
+    destination = x < 0 ? 'market' : '';
+    solid(0.73, 0.73, 1.76);
+    if (props.stove) place(props.stove, 0, 0, 0);
+    else add(slate, 0, 0.43, 0, 0.6, 0.86, 0.6, 0, mug);
+    fires.push(new Vector3(x, 0.86, z));
   }
   destination = 'bakery';
   site(-21, -14, 0);
@@ -604,6 +650,9 @@ export function buildVillage(maps: Surfaces, terrain: (x: number, z: number) => 
     }
   }
   destination = 'lake';
+  site(19.3, 11.2, Math.PI);
+  detail('modular_street_seating', 0, 0, 0);
+  solid(4.43, 0.84, 1.7);
   site(17.7, 3, 0);
   for (let i = -6; i <= 6; i++) add(timber, i * 0.24, 0.17, 0, 0.225, 0.18, 1.85);
   for (const side of [-1, 1]) {
@@ -632,6 +681,12 @@ export function buildVillage(maps: Surfaces, terrain: (x: number, z: number) => 
   site(-11, -14, 0.55);
   solid(4.85, 4.6, 4.7, 0.3);
   occludes(4.4, 3.6, 4.4);
+  detail('wooden_ladder', -2.78, 0, 0.95, 1.2, 0.42);
+  detail('wooden_bucket_01', 1.9, 0, 2.28, 1, -0.23);
+  detail('wooden_crate_02', -2.65, 0, 2.23, 0.88, 1.37);
+  detail('vintage_oil_lamp', -2.62, 0.397, 2.2, 0.72);
+  pool(-2.62, 0.76, 2.2, 2.1);
+  solid(1.16, 0.67, 1.6, 2.23, -2.65);
   // A projecting gable, carved porch and stacked log ends on the fireside cabin.
   const log = new CylinderGeometry(0.5, 0.5, 1, 9).rotateZ(Math.PI / 2);
   const trunk = new CylinderGeometry(0.5, 0.5, 1, 9).rotateX(Math.PI / 2);
@@ -705,6 +760,14 @@ export function buildVillage(maps: Surfaces, terrain: (x: number, z: number) => 
     add(red, sign * 0.08, 1.38, 1.91, 0.19, 0.13, 0.07, sign * 0.5);
   }
   destination = '';
+  site(-27.13, -9.45, 0.12);
+  detail('wooden_barrels_01', 0, 0, 0, 0.66);
+  solid(3.04, 2.2, 1.72);
+  site(17.45, -3.66, -0.74);
+  detail('wooden_picnic_table', 0, 0, 0, 0.86);
+  detail('wooden_lantern_01', 0, 0.65, 0);
+  pool(0, 0.86, 0, 2.4);
+  solid(1.99, 2.63, 1.79);
   site(18, -8, -0.76);
   solid(5.4, 4.4, 4.4, 0.36);
   occludes(5, 3, 3.6);
@@ -739,6 +802,11 @@ export function buildVillage(maps: Surfaces, terrain: (x: number, z: number) => 
     }
   }
 
+  site(-1.71, -41.6, 0.24);
+  const high = terrain(-1.71, -41.6) - 0.017;
+  detail('tree_stump_01', 0, high, 0, 0.91);
+  detail('wooden_axe_03', 0, high + 0.65, 0, 1, 0.4, Math.PI - 0.34);
+  solid(1.08, 1.02, 1.64);
   // Snow trail with low lanterns laid on the actual terrain.
   for (const [x, z] of trailLights) {
     site(x, z, 0);
@@ -780,5 +848,5 @@ export function buildVillage(maps: Surfaces, terrain: (x: number, z: number) => 
       result.add(mesh);
     }
   }
-  return { group: result, postWindow, sites, lamps, hero };
+  return { group: result, postWindow, sites, lamps, hero, fires, updateProps: details.update };
 }

@@ -1,9 +1,9 @@
 import {
   Color, EquirectangularReflectionMapping, MeshBasicNodeMaterial, RepeatWrapping, SRGBColorSpace,
-  TextureLoader, type Texture,
+  TextureLoader,
 } from 'three/webgpu';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
-import { cameraPosition, color, instanceIndex, materialColor, mix, normalWorld, positionWorld, uv, vec2, texture } from 'three/tsl';
+import { cameraPosition, color, equirectUV, reflect, instanceIndex, materialColor, mix, normalWorld, positionWorld, uv, vec2, texture } from 'three/tsl';
 import type { DisposableBag } from '@/engine/core/disposable';
 import { makeBrick, makeFirSpray, makeWindowTexture, makeWoodTexture } from './textures';
 
@@ -31,17 +31,19 @@ export async function loadSurfaces(bag: DisposableBag) {
     ]);
     return { diffuse, normal };
   }
-  const [stone, snow, brick, boards, height, atlas, fir, environment] = await Promise.all([
+  const [stone, snow, brick, boards, height, atlas, fir, environment, painted, planks, plaster, blue, tiles, bark] = await Promise.all([
     pair('patterned_cobblestone'), pair('snow_02'), pair('red_brick'), pair('wood_plank_wall'),
     read('patterned_cobblestone_disp_1k.jpg'), read('interiors.png', true, false), read('fir.png', true, false),
     new HDRLoader().loadAsync(base + 'blaubeuren_night_1k.hdr').catch(() => null),
+    pair('distressed_painted_planks'), pair('brown_planks_03'), pair('clay_plaster'),
+    pair('blue_plaster_wall'), pair('roof_slates_02'), pair('pine_bark'),
   ]);
   if (environment) {
     environment.mapping = EquirectangularReflectionMapping;
     bag.onDispose(() => environment.dispose());
   }
   return {
-    stone, snow, height, environment, atlas,
+    stone, snow, height, environment, atlas, painted, planks, plaster, blue, tiles, bark,
     wood: boards.diffuse ?? makeWoodTexture(), woodNormal: boards.normal,
     brick: brick.diffuse ?? makeBrick(), brickNormal: brick.normal, fir: fir ?? makeFirSpray(),
   };
@@ -51,7 +53,7 @@ export type Surfaces = Awaited<ReturnType<typeof loadSurfaces>>;
 
 // Each pane has a shallow virtual room behind it. Limit the offset at grazing
 // angles to keep the lookup within its own quadrant, even on small dormers.
-export function glazing(atlas: Texture | null, room: 'house' | 'post' | 'cabin' | 'shop') {
+export function glazing({ atlas, environment }: Surfaces, room: 'house' | 'post' | 'cabin' | 'shop') {
   if (!atlas) return new MeshBasicNodeMaterial({ map: makeWindowTexture() });
   const glass = new MeshBasicNodeMaterial({ color: new Color(2.94, 2.56, 2.29) });
   const eye = cameraPosition.sub(positionWorld).normalize();
@@ -69,6 +71,13 @@ export function glazing(atlas: Texture | null, room: 'house' | 'post' | 'cabin' 
   const bars = edge.x.min(edge.y).smoothstep(0.012, 0.023).mul(edge.x.max(edge.y).smoothstep(0.455, 0.493).oneMinus());
   const fresnel = eye.dot(normalWorld).abs().oneMinus().pow(4).mul(0.83);
   const lit = interior.add(color('#321804')).mul(materialColor.rgb);
-  glass.colorNode = mix(color('#221711'), mix(lit, color('#537aa1'), fresnel), bars);
+  const ray = reflect(eye.negate(), normalWorld);
+  const sky = color('#6085ac').mul(ray.y.smoothstep(-0.23, 0.42).mul(0.8).add(0.25));
+  const reflection = environment
+    ? texture(environment, equirectUV(ray)).rgb.min(5).mul(0.45).add(sky)
+    : sky;
+  const rim = edge.x.max(edge.y).smoothstep(0.36, 0.49);
+  const glazing = mix(lit, reflection, fresnel.add(0.075)).add(rim.mul(0.064));
+  glass.colorNode = mix(color('#221711'), glazing, bars);
   return glass;
 }
