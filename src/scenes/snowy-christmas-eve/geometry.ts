@@ -22,45 +22,12 @@ import {
 } from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { color, mix, mx_noise_float, positionWorld, texture, uv } from 'three/tsl';
+import { heightAt, smooth, valueNoise } from './terrain';
 import { mulberry32 } from './textures';
 import { glazing, type Surfaces } from './surfaces';
 
 let rng = mulberry32(20261225);
 const rand = (a: number, b: number) => a + rng() * (b - a);
-
-/* ————— Terrain height field (shared by geometry and object placement) ————— */
-
-function hash2(x: number, y: number) {
-  const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
-  return s - Math.floor(s);
-}
-
-function valueNoise(x: number, y: number) {
-  const xi = Math.floor(x);
-  const yi = Math.floor(y);
-  const xf = x - xi;
-  const yf = y - yi;
-  const u = xf * xf * (3 - 2 * xf);
-  const v = yf * yf * (3 - 2 * yf);
-  const a = hash2(xi, yi);
-  const b = hash2(xi + 1, yi);
-  const c = hash2(xi, yi + 1);
-  const d = hash2(xi + 1, yi + 1);
-  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
-}
-
-const smooth = (a: number, b: number, x: number) => {
-  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
-  return t * t * (3 - 2 * t);
-};
-
-/** Flat near the village, gently rolling towards the forest. */
-export function heightAt(x: number, z: number) {
-  const distance = Math.hypot(x, z);
-  const mask = smooth(39, 54, distance);
-  if (Math.hypot(x - 24, z - 3) < 9) return 0;
-  return ((valueNoise(x * 0.09, z * 0.09) - 0.5) * 3.2 + (valueNoise(x * 0.6, z * 0.6) - 0.5) * 0.1) * mask;
-}
 
 /* ————— The Christmas tree ————— */
 

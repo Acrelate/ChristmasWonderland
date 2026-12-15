@@ -3,6 +3,8 @@ export class DisposableBag {
   private stack: Array<() => void> = [];
   private disposed = false;
 
+  get isDisposed() { return this.disposed; }
+
   add<T>(resource: T, dispose?: (resource: T) => void): T {
     if (this.disposed) {
       dispose?.(resource);

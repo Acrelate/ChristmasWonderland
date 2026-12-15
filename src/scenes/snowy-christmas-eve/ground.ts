@@ -8,7 +8,7 @@ import {
 } from 'three/tsl';
 import type { Surfaces } from './surfaces';
 import type { LightVolume } from './lightvolume';
-import { lanes } from './village';
+import { lanes } from './terrain';
 
 const lakeX = 24, lakeZ = 3, radius = 7.6;
 

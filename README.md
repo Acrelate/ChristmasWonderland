@@ -38,6 +38,7 @@ pnpm dev        # http://localhost:5173
 
 ```bash
 pnpm typecheck  # strict TypeScript
+pnpm test       # lighting, walking, asset integrity and download recovery (tested on Node 22.18)
 pnpm build      # production build → dist/
 pnpm preview    # serve the production build
 ```

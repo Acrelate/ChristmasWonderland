@@ -8,16 +8,9 @@ import { glazing, type Surfaces } from './surfaces';
 import { clockFace, mulberry32 } from './textures';
 import {
   BoxGeometry, CanvasTexture, DoubleSide, PlaneGeometry, TorusGeometry, CylinderGeometry, SRGBColorSpace, Color, ConeGeometry, ExtrudeGeometry, Group, InstancedMesh,
-  Matrix4, MeshBasicNodeMaterial, MeshStandardNodeMaterial, Object3D, Shape, SphereGeometry,
+  Matrix4, Mesh, MeshBasicNodeMaterial, MeshStandardNodeMaterial, Object3D, Shape, SphereGeometry,
   type BufferGeometry, type Material, Vector3,
 } from 'three/webgpu';
-
-// World-space centre lines, shared with the ground shader. Keep paths clear of the lake.
-export const lanes = [
-  [0, -33, 0, -62], [-10, -6, -11, -14], [-14, 0, -21, 0], [-21, -13, -21, 13],
-  [-21, 13, -10, 10], [6, -10, 11, -21], [-16, -17, 8, -17],
-  [11, 2, 18, 3], [10, -6, 18, -8], [-17, 18, 18, 18],
-] as const;
 
 export const trailLights = Array.from({ length: 6 }, (_, i) =>
   [(i % 2 ? 1 : -1) * (2 + 0.14 * Math.sin(i * 4)), -39 - i * 4.5] as const);
@@ -26,7 +19,11 @@ export const trailLights = Array.from({ length: 6 }, (_, i) =>
 // the baked light volume.
 export function buildVillage(maps: Surfaces, terrain: (x: number, z: number) => number, volume: LightVolume, props: VillageProps, bag: DisposableBag) {
   const result = new Group();
-  const details = localProps(result, volume, bag);
+  const placeholders = new Map<string, Group>();
+  const details = localProps(result, volume, bag, id => {
+    placeholders.get(id)?.removeFromParent();
+    placeholders.delete(id);
+  });
   const fires: Vector3[] = [];
   const cube = new BoxGeometry();
   const moulding = new RoundedBoxGeometry(1, 1, 1, 1, 0.066);
@@ -81,18 +78,19 @@ export function buildVillage(maps: Surfaces, terrain: (x: number, z: number) => 
   const sites: Footprint[] = [];
   // Positions of the plaza lamp heads, which the scene turns into real lights.
   const hero: Vector3[] = [];
-  function solid(width: number, depth: number, height: number, front = 0, offset = 0) {
+  function footprint(front: number, offset: number) {
     const { x, z } = origin.position;
     const cos = Math.cos(origin.rotation.y), sin = Math.sin(origin.rotation.y);
-    sites.push({ x: x + sin * front + cos * offset, z: z + cos * front - sin * offset, cos, sin,
+    return { x: x + sin * front + cos * offset, z: z + cos * front - sin * offset, cos, sin };
+  }
+  function solid(width: number, depth: number, height: number, front = 0, offset = 0) {
+    sites.push({ ...footprint(front, offset),
       halfWidth: width / 2 + 0.35, halfDepth: depth / 2 + 0.35, height: height + 0.4 });
   }
   // The true, unpadded box of a structure, as an obstacle to baked light.
   function occludes(width: number, depth: number, height: number, front = 0, offset = 0) {
-    const { x, z } = origin.position;
-    const cos = Math.cos(origin.rotation.y), sin = Math.sin(origin.rotation.y);
-    volume.occlude({ x: x + sin * front + cos * offset, z: z + cos * front - sin * offset,
-      hw: width / 2, hd: depth / 2, h: height, c: cos, s: sin });
+    const { x, z, cos, sin } = footprint(front, offset);
+    volume.occlude({ x, z, hw: width / 2, hd: depth / 2, h: height, c: cos, s: sin });
   }
   function site(x: number, z: number, yaw: number) {
     origin.position.set(x, 0, z);
@@ -101,6 +99,23 @@ export function buildVillage(maps: Surfaces, terrain: (x: number, z: number) => 
   }
   function detail(id: string, x: number, y: number, z: number, scale = 1, yaw = 0, pitch = 0) {
     details.put(id, origin.matrix, destination, x, y, z, scale, yaw, pitch);
+  }
+  // Keep colliders and objects resting on furniture visible while streaming,
+  // even if a scan never arrives. All meshes reuse existing village resources.
+  function placeholder(id: string, x: number, y: number, z: number, w: number, h: number, d: number, geo: BufferGeometry = cube) {
+    let group = placeholders.get(id);
+    if (!group) {
+      group = new Group();
+      group.position.copy(origin.position);
+      group.rotation.copy(origin.rotation);
+      placeholders.set(id, group);
+      result.add(group);
+    }
+    const mesh = new Mesh(geo, timber);
+    mesh.position.set(x, y, z);
+    mesh.scale.set(w, h, d);
+    mesh.receiveShadow = true;
+    group.add(mesh);
   }
   function pool(x: number, y: number, z: number, intensity: number) {
     const at = new Vector3(x, y, z).applyMatrix4(origin.matrix);
@@ -128,11 +143,14 @@ export function buildVillage(maps: Surfaces, terrain: (x: number, z: number) => 
       volume.emit({ x: at.x, y: at.y, z: at.z, r: warm.r, g: warm.g, b: warm.b,
         intensity: 92 * h ** 1.5, range: 1.7 + 14 * h, bounce: h >= 0.2 ? 1 : 0 });
     } else if (mat === pane || mat === softPane || mat === coolPane || mat === postWindow) {
-      const out = new Vector3().setFromMatrixColumn(matrix, 2).normalize();
+      // Side panes are thin along local X. Stall windows face into the stall.
+      const side = w < d;
+      const sign = side ? Math.sign(x) : z < -1 ? -1 : 1;
+      const out = new Vector3().setFromMatrixColumn(matrix, side ? 0 : 2).normalize().multiplyScalar(sign);
       const at = new Vector3().setFromMatrixPosition(matrix).addScaledVector(out, 0.32);
       const tint = mat === coolPane ? cool : warm, level = mat === coolPane ? 0.5 : mat === softPane ? 0.45 : 1;
       volume.emit({ x: at.x, y: at.y, z: at.z, r: tint.r, g: tint.g, b: tint.b,
-        intensity: 7.5 * w * h * level, range: 5.2, bounce: 0.8, nx: out.x, nz: out.z });
+        intensity: 7.5 * Math.max(w, d) * h * level, range: 5.2, bounce: 0.8, nx: out.x, nz: out.z });
     }
   }
   // Set while adding bulbs whose direct light comes from a real PointLight, so
@@ -651,8 +669,10 @@ export function buildVillage(maps: Surfaces, terrain: (x: number, z: number) => 
   }
   destination = 'lake';
   site(19.3, 11.2, Math.PI);
-  detail('modular_street_seating', 0, 0, 0);
-  solid(4.43, 0.84, 1.7);
+  detail('modular_street_seating', 1.16, 0, 0);
+  placeholder('modular_street_seating', 0, 0.43, 0, 2.32, 0.09, 0.6);
+  for (const x of [-1.1, 1.1]) placeholder('modular_street_seating', x, 0.21, 0, 0.1, 0.42, 0.52);
+  solid(2.4, 0.84, 1.7);
   site(17.7, 3, 0);
   for (let i = -6; i <= 6; i++) add(timber, i * 0.24, 0.17, 0, 0.225, 0.18, 1.85);
   for (const side of [-1, 1]) {
@@ -683,6 +703,7 @@ export function buildVillage(maps: Surfaces, terrain: (x: number, z: number) => 
   occludes(4.4, 3.6, 4.4);
   detail('wooden_ladder', -2.78, 0, 0.95, 1.2, 0.42);
   detail('wooden_bucket_01', 1.9, 0, 2.28, 1, -0.23);
+  placeholder('wooden_crate_02', -2.65, 0.2, 2.23, 1.16, 0.4, 0.67);
   detail('wooden_crate_02', -2.65, 0, 2.23, 0.88, 1.37);
   detail('vintage_oil_lamp', -2.62, 0.397, 2.2, 0.72);
   pool(-2.62, 0.76, 2.2, 2.1);
@@ -761,9 +782,13 @@ export function buildVillage(maps: Surfaces, terrain: (x: number, z: number) => 
   }
   destination = '';
   site(-27.13, -9.45, 0.12);
+  for (const x of [-0.8, 0, 0.8]) placeholder('wooden_barrels_01', x, 0.41, 0, 0.77, 0.82, 0.77, mug);
   detail('wooden_barrels_01', 0, 0, 0, 0.66);
   solid(3.04, 2.2, 1.72);
   site(17.45, -3.66, -0.74);
+  placeholder('wooden_picnic_table', 0, 0.6, 0, 1.92, 0.1, 1.08);
+  for (const x of [-0.68, 0.68]) placeholder('wooden_picnic_table', x, 0.29, 0, 0.12, 0.58, 1.93);
+  for (const z of [-0.95, 0.95]) placeholder('wooden_picnic_table', 0, 0.34, z, 1.92, 0.09, 0.4);
   detail('wooden_picnic_table', 0, 0, 0, 0.86);
   detail('wooden_lantern_01', 0, 0.65, 0);
   pool(0, 0.86, 0, 2.4);
@@ -804,9 +829,10 @@ export function buildVillage(maps: Surfaces, terrain: (x: number, z: number) => 
 
   site(-1.71, -41.6, 0.24);
   const high = terrain(-1.71, -41.6) - 0.017;
+  placeholder('tree_stump_01', 0, high + 0.325, 0, 0.83, 0.65, 0.83, mug);
   detail('tree_stump_01', 0, high, 0, 0.91);
   detail('wooden_axe_03', 0, high + 0.65, 0, 1, 0.4, Math.PI - 0.34);
-  solid(1.08, 1.02, 1.64);
+  solid(1.08, 1.02, high + 1.64);
   // Snow trail with low lanterns laid on the actual terrain.
   for (const [x, z] of trailLights) {
     site(x, z, 0);

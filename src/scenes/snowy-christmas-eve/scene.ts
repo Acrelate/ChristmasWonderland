@@ -44,8 +44,8 @@ import {
   buildMountains,
   buildPath,
   buildShop,
-  heightAt,
 } from './geometry';
+import { heightAt, onSnow } from './terrain';
 import {
   createAurora,
   createFxClock,
@@ -77,7 +77,8 @@ const arrivalTarget = new Vector3(...views.plaza[3]);
 
 export async function createSnowyChristmasScene(ctx: ViewportContext, hooks: Hooks): Promise<SnowyEveHandle> {
   const { renderer, bag } = ctx;
-  const [maps, props] = await Promise.all([loadSurfaces(bag), loadProps()]);
+  const [maps, props] = await Promise.all([loadSurfaces(bag), loadProps(bag)]);
+  if (bag.isDisposed) throw new DOMException('Scene closed', 'AbortError');
   const scene = new Scene();
   scene.environment = maps.environment;
   scene.environmentIntensity = 0.07;
@@ -323,8 +324,7 @@ export async function createSnowyChristmasScene(ctx: ViewportContext, hooks: Hoo
         pan = offset.dot(right) / Math.max(d, 0.5);
       }
     }
-    const snow = p.z < -32 || Math.hypot(p.x, p.z) < 5 || (p.z > 15 && Math.abs(p.x) > 2.7);
-    hooks.ambience((1 - distance / 10) ** 2, pan, !!active, step, snow);
+    hooks.ambience((1 - distance / 10) ** 2, pan, !!active, step, step !== 0 && onSnow(p.x, p.z));
   }
   let capture: ((blob: Blob | null) => void) | undefined;
 
@@ -412,7 +412,11 @@ export async function createSnowyChristmasScene(ctx: ViewportContext, hooks: Hoo
     act: tour.act,
     steer: tour.steer,
     stopMoving: tour.stopMoving,
-    capture(done) { capture = done; },
+    capture(done) {
+      if (capture) return;
+      capture = done;
+      ctx.requestRender();
+    },
     seek(time) {
       tour.reset();
       gait.reset();

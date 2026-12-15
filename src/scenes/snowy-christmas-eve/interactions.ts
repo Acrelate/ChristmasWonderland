@@ -1,4 +1,4 @@
-import { navigation } from './navigation';
+import { eyeHeight, navigation } from './navigation.ts';
 import { Group, Mesh, MeshBasicNodeMaterial, Raycaster, SphereGeometry, Vector2, Vector3, type Object3D, type PerspectiveCamera } from 'three/webgpu';
 import type { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { ViewportContext } from '@/engine/three/ThreeWebGPUViewport';
@@ -6,14 +6,14 @@ import type { buildCabin, buildChristmasTree, buildGift } from './geometry';
 import type { buildVillage } from './village';
 
 export const views = {
-  plaza: ['中央广场', '沿双环石道散步，树下藏着七份礼物。', [-0.33, 1.68, 21.8], [0.12, 4.75, 0]],
+  plaza: ['中央广场', '沿双环石道散步，树下藏着七份礼物。', [-0.33, eyeHeight, 21.8], [0.12, 4.75, 0]],
   skyline: ['小镇全景', '西边是灯火集市，北面是邮政钟楼，冰湖在东边。', [4, 43, 54], [0, 0, -3]],
   aurora: ['北境极光', '从南坡看向钟楼，极光正在北方的山脊上方展开。', [0, 14.9, 42], [0, 14.7, -4]],
   grove: ['林间雪径', '沿着北边的杉林，看枝头的积雪和远山。', [0, 2.75, -35], [0, 4.45, -49]],
   cabin: ['灯火木屋', '炉火还旺，门前的雪刚刚扫过。愿你回家的路上，总有一盏灯。', [-6.45, 2.5, -6.4], [-11, 2.12, -14]],
   post: ['圣诞邮局', '钟楼下的红邮筒还在等今晚最后一封信。', [7, 6.8, 5.8], [12, 7.4, -23]],
   market: ['冬夜集市', '沿灯串走进市集，看看两边的松树、糖果和手作彩球。', [-21, 2.7, 21], [-21, 1.45, 1]],
-  stalls: ['摊街漫游', '在摊位之间停一停，拖动环顾四周。', [-21, 1.72, 9], [-21, 1.53, 2]],
+  stalls: ['摊街漫游', '在摊位之间停一停，拖动环顾四周。', [-21, eyeHeight, 9], [-21, 1.53, 2]],
   hall: ['邮局大厅', '黄铜秤旁的信件已封好，分拣柜里还剩几格空位。拖动或缩放查看细节。', [0, 2.04, 5.8], [0, 2.08, -1]],
   bakery: ['街尾面包房', '最后一炉面包刚刚出炉。拖动看看烤炉两旁的面包架。', [0, 2.04, 5.8], [0, 2.08, -1]],
   lake: ['冰湖栈桥', '沿木桥走到灯光尽头，看雪落在冰面上。', [11, 4.2, 1], [20, 0.95, 3]],
@@ -21,7 +21,7 @@ export const views = {
 export type Place = keyof typeof views;
 export type Action = Place | 'walk' | 'forward' | 'reverse' | 'gift' | 'star' | 'back' | 'skip';
 export interface Hooks {
-  onStop: (stop: number) => void;
+  onStop: (stop: number | null) => void;
   onCinematicEnd: () => void;
   onPanel: (key: Place | 'gift' | null) => void;
   chime: () => void;
@@ -74,6 +74,7 @@ export function interactions(ctx: ViewportContext, camera: PerspectiveCamera, co
     controls.target.copy(pose.target);
     camera.lookAt(controls.target);
     selected = place;
+    if (place === 'stalls') hooks.onStop(stop);
     controls.enabled = false;
     hooks.onPanel(place ?? null);
   }
@@ -164,14 +165,14 @@ export function interactions(ctx: ViewportContext, camera: PerspectiveCamera, co
       }
     }
     if (action === 'forward' || action === 'reverse') {
-      if (selected !== 'stalls') return;
+      if (selected !== 'stalls' || (flight && !flight.walking)) return;
       stop = Math.max(0, Math.min(5, stop + (action === 'forward' ? 1 : -1)));
       hooks.onStop(stop);
       const z = 9 - stop * 3.5;
       controls.enabled = false;
       flight = {
         from: snapshot(), time: 0, walking: true,
-        to: { roaming: false, pos: new Vector3(-21, 1.72, z), target: new Vector3(-21, 1.53, z - 7) },
+        to: { roaming: false, pos: new Vector3(-21, eyeHeight, z), target: new Vector3(-21, 1.53, z - 7) },
       };
       return;
     }
@@ -186,7 +187,7 @@ export function interactions(ctx: ViewportContext, camera: PerspectiveCamera, co
       saved ??= snapshot();
       roaming = false;
       stop = 0;
-      hooks.onStop(stop);
+      hooks.onStop(action === 'stalls' ? null : stop);
       selected = action;
       const [, , pos, target] = views[action];
       to = { roaming: false, pos: new Vector3(...pos), target: new Vector3(...target) };
@@ -204,6 +205,10 @@ export function interactions(ctx: ViewportContext, camera: PerspectiveCamera, co
   function interrupt() {
     if (hooks.paused()) return;
     finish();
+    if (selected === 'stalls' && flight && !flight.walking) {
+      selected = saved = undefined;
+      hooks.onPanel(null);
+    }
     flight = undefined;
     controls.enabled = !!doorstep;
   }
@@ -268,7 +273,10 @@ export function interactions(ctx: ViewportContext, camera: PerspectiveCamera, co
       controls.target.lerpVectors(from.target, to.target, travel);
       camera.lookAt(controls.target);
       if (flight.walking && !hooks.reduced()) walked = Math.abs(camera.position.z - oldZ);
-      if (flight.time === 1) flight = undefined;
+      if (flight.time === 1) {
+        if (selected === 'stalls') hooks.onStop(stop);
+        flight = undefined;
+      }
     } else if (doorstep) controls.update();
     else walked = free.update(dt);
     if (gift) gift.hinge.rotation.x = hooks.reduced() ? -1.8 : Math.max(-1.8, gift.hinge.rotation.x - dt * 4);

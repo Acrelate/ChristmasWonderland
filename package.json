@@ -12,6 +12,7 @@
     "dev": "vite",
     "build": "pnpm run typecheck && vite build",
     "preview": "vite preview",
+    "test": "node --experimental-strip-types --test \"tools/test-*.mjs\"",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
