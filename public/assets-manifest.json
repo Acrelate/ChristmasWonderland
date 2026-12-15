@@ -1,0 +1,255 @@
+{
+  "licence": "CC0",
+  "source": "https://polyhaven.com",
+  "models": {
+    "wine_barrel_01": {
+      "page": "https://polyhaven.com/a/wine_barrel_01",
+      "files": [
+        "wine_barrel_01.bin",
+        "textures/wine_barrel_01_diff_1k.jpg",
+        "textures/wine_barrel_01_arm_1k.jpg",
+        "textures/wine_barrel_01_nor_gl_1k.jpg"
+      ]
+    },
+    "wooden_barrels_01": {
+      "page": "https://polyhaven.com/a/wooden_barrels_01",
+      "files": [
+        "textures/wooden_barrels_01_barrel02_nor_gl_1k.jpg",
+        "textures/wooden_barrels_01_barrel02_arm_1k.jpg",
+        "textures/wooden_barrels_01_barrel01_arm_1k.jpg",
+        "textures/wooden_barrels_01_pieces_nor_gl_1k.jpg",
+        "wooden_barrels_01.bin",
+        "textures/wooden_barrels_01_barrel01_nor_gl_1k.jpg",
+        "textures/wooden_barrels_01_pieces_diff_1k.jpg",
+        "textures/wooden_barrels_01_barrel01_diff_1k.jpg",
+        "textures/wooden_barrels_01_barrel02_diff_1k.jpg",
+        "textures/wooden_barrels_01_pieces_arm_1k.jpg"
+      ]
+    },
+    "CheeseBox_01": {
+      "page": "https://polyhaven.com/a/CheeseBox_01",
+      "files": [
+        "textures/CheeseBox_01_diff_1k.jpg",
+        "CheeseBox_01.bin",
+        "textures/CheeseBox_01_arm_1k.jpg",
+        "textures/CheeseBox_01_nor_gl_1k.jpg"
+      ]
+    },
+    "wooden_crate_01": {
+      "page": "https://polyhaven.com/a/wooden_crate_01",
+      "files": [
+        "textures/wooden_crate_01_diff_1k.jpg",
+        "textures/wooden_crate_01_nor_gl_1k.jpg",
+        "wooden_crate_01.bin",
+        "textures/wooden_crate_01_arm_1k.jpg"
+      ]
+    },
+    "Lantern_01": {
+      "page": "https://polyhaven.com/a/Lantern_01",
+      "files": [
+        "textures/Lantern_01_brass_arm_1k.jpg",
+        "Lantern_01.bin",
+        "textures/Lantern_01_brass_nor_gl_1k.jpg",
+        "textures/Lantern_01_brass_diff_1k.jpg"
+      ]
+    },
+    "painted_wooden_bench": {
+      "page": "https://polyhaven.com/a/painted_wooden_bench",
+      "files": [
+        "textures/painted_wooden_bench_diff_1k.jpg",
+        "textures/painted_wooden_bench_nor_gl_1k.jpg",
+        "textures/painted_wooden_bench_arm_1k.jpg",
+        "painted_wooden_bench.bin"
+      ]
+    },
+    "wooden_crate_02": {
+      "page": "https://polyhaven.com/a/wooden_crate_02",
+      "files": [
+        "textures/wooden_crate_02_diff_1k.jpg",
+        "textures/wooden_crate_02_arm_1k.jpg",
+        "wooden_crate_02.bin",
+        "textures/wooden_crate_02_nor_gl_1k.jpg"
+      ]
+    },
+    "modular_street_seating": {
+      "page": "https://polyhaven.com/a/modular_street_seating",
+      "files": [
+        "textures/modular_street_seating_supports_diff_1k.jpg",
+        "textures/modular_street_seating_armrests_nor_gl_1k.jpg",
+        "textures/modular_street_seating_timber_arm_1k.jpg",
+        "textures/modular_street_seating_supports_nor_gl_1k.jpg",
+        "textures/modular_street_seating_timber_diff_1k.jpg",
+        "textures/modular_street_seating_connectors_nor_gl_1k.jpg",
+        "textures/modular_street_seating_armrests_diff_1k.jpg",
+        "textures/modular_street_seating_supports_arm_1k.jpg",
+        "textures/modular_street_seating_connectors_diff_1k.jpg",
+        "textures/modular_street_seating_armrests_arm_1k.jpg",
+        "textures/modular_street_seating_timber_nor_gl_1k.jpg",
+        "textures/modular_street_seating_connectors_arm_1k.jpg",
+        "modular_street_seating.bin"
+      ]
+    },
+    "wicker_basket_01": {
+      "page": "https://polyhaven.com/a/wicker_basket_01",
+      "files": [
+        "textures/wicker_basket_01_arm_1k.jpg",
+        "textures/wicker_basket_01_nor_gl_1k.jpg",
+        "textures/wicker_basket_01_diff_1k.jpg",
+        "wicker_basket_01.bin"
+      ]
+    },
+    "street_lamp_01": {
+      "page": "https://polyhaven.com/a/street_lamp_01",
+      "files": [
+        "textures/street_lamp_01_arm_1k.jpg",
+        "textures/street_lamp_01_diff_1k.jpg",
+        "textures/street_lamp_01_nor_gl_1k.jpg",
+        "street_lamp_01.bin"
+      ]
+    },
+    "street_lamp_02": {
+      "page": "https://polyhaven.com/a/street_lamp_02",
+      "files": [
+        "textures/street_lamp_02_diff_1k.jpg",
+        "textures/street_lamp_02_arm_1k.jpg",
+        "street_lamp_02.bin",
+        "textures/street_lamp_02_nor_gl_1k.jpg"
+      ]
+    },
+    "wooden_axe_03": {
+      "page": "https://polyhaven.com/a/wooden_axe_03",
+      "files": [
+        "textures/wooden_axe_03_nor_gl_1k.jpg",
+        "textures/wooden_axe_03_diff_1k.jpg",
+        "textures/wooden_axe_03_arm_1k.jpg",
+        "wooden_axe_03.bin"
+      ]
+    },
+    "tree_stump_01": {
+      "page": "https://polyhaven.com/a/tree_stump_01",
+      "files": [
+        "tree_stump_01.bin",
+        "textures/tree_stump_01_diff_1k.jpg",
+        "textures/tree_stump_01_nor_gl_1k.jpg",
+        "textures/tree_stump_01_arm_1k.jpg"
+      ]
+    },
+    "wooden_lantern_01": {
+      "page": "https://polyhaven.com/a/wooden_lantern_01",
+      "files": [
+        "textures/wooden_lantern_01_nor_gl_1k.jpg",
+        "textures/wooden_lantern_01_diff_1k.jpg",
+        "textures/wooden_lantern_01_glass_nor_gl_1k.jpg",
+        "textures/wooden_lantern_01_glass_arm_1k.jpg",
+        "textures/wooden_lantern_01_arm_1k.jpg",
+        "textures/wooden_lantern_01_glass_diff_1k.jpg",
+        "wooden_lantern_01.bin"
+      ]
+    },
+    "vintage_oil_lamp": {
+      "page": "https://polyhaven.com/a/vintage_oil_lamp",
+      "files": [
+        "textures/vintage_oil_lamp_glass_diff_1k.jpg",
+        "textures/vintage_oil_lamp_nor_gl_1k.jpg",
+        "textures/vintage_oil_lamp_flame_diff_1k.jpg",
+        "textures/vintage_oil_lamp_diff_1k.jpg",
+        "vintage_oil_lamp.bin",
+        "textures/vintage_oil_lamp_glass_nor_gl_1k.jpg",
+        "textures/vintage_oil_lamp_arm_1k.jpg",
+        "textures/vintage_oil_lamp_glass_arm_1k.jpg"
+      ]
+    },
+    "barrel_stove": {
+      "page": "https://polyhaven.com/a/barrel_stove",
+      "files": [
+        "textures/barrel_stove_diff_1k.jpg",
+        "textures/barrel_stove_nor_gl_1k.jpg",
+        "textures/barrel_stove_arm_1k.jpg",
+        "barrel_stove.bin"
+      ]
+    },
+    "wooden_bucket_01": {
+      "page": "https://polyhaven.com/a/wooden_bucket_01",
+      "files": [
+        "textures/wooden_bucket_01_arm_1k.jpg",
+        "wooden_bucket_01.bin",
+        "textures/wooden_bucket_01_diff_1k.jpg",
+        "textures/wooden_bucket_01_nor_gl_1k.jpg"
+      ]
+    },
+    "wooden_stool_01": {
+      "page": "https://polyhaven.com/a/wooden_stool_01",
+      "files": [
+        "textures/wooden_stool_01_diff_1k.jpg",
+        "textures/wooden_stool_01_rough_1k.jpg",
+        "wooden_stool_01.bin",
+        "textures/wooden_stool_01_nor_gl_1k.jpg"
+      ]
+    },
+    "wooden_picnic_table": {
+      "page": "https://polyhaven.com/a/wooden_picnic_table",
+      "files": [
+        "textures/wooden_picnic_table_top_arm_1k.jpg",
+        "textures/wooden_picnic_table_top_nor_gl_1k.jpg",
+        "wooden_picnic_table.bin",
+        "textures/wooden_picnic_table_bottom_arm_1k.jpg",
+        "textures/wooden_picnic_table_top_diff_1k.jpg",
+        "textures/wooden_picnic_table_bottom_nor_gl_1k.jpg",
+        "textures/wooden_picnic_table_bottom_diff_1k.jpg"
+      ]
+    },
+    "wooden_ladder": {
+      "page": "https://polyhaven.com/a/wooden_ladder",
+      "files": [
+        "textures/wooden_ladder_nor_gl_1k.jpg",
+        "textures/wooden_ladder_diff_1k.jpg",
+        "textures/wooden_ladder_arm_1k.jpg",
+        "wooden_ladder.bin"
+      ]
+    }
+  },
+  "textures": {
+    "distressed_painted_planks": {
+      "page": "https://polyhaven.com/a/distressed_painted_planks",
+      "files": [
+        "distressed_painted_planks_diff_1k.jpg",
+        "distressed_painted_planks_nor_gl_1k.jpg"
+      ]
+    },
+    "clay_plaster": {
+      "page": "https://polyhaven.com/a/clay_plaster",
+      "files": [
+        "clay_plaster_diff_1k.jpg",
+        "clay_plaster_nor_gl_1k.jpg"
+      ]
+    },
+    "blue_plaster_wall": {
+      "page": "https://polyhaven.com/a/blue_plaster_wall",
+      "files": [
+        "blue_plaster_wall_diff_1k.jpg",
+        "blue_plaster_wall_nor_gl_1k.jpg"
+      ]
+    },
+    "brown_planks_03": {
+      "page": "https://polyhaven.com/a/brown_planks_03",
+      "files": [
+        "brown_planks_03_diff_1k.jpg",
+        "brown_planks_03_nor_gl_1k.jpg"
+      ]
+    },
+    "pine_bark": {
+      "page": "https://polyhaven.com/a/pine_bark",
+      "files": [
+        "pine_bark_diff_1k.jpg",
+        "pine_bark_nor_gl_1k.jpg"
+      ]
+    },
+    "roof_slates_02": {
+      "page": "https://polyhaven.com/a/roof_slates_02",
+      "files": [
+        "roof_slates_02_diff_1k.jpg",
+        "roof_slates_02_nor_gl_1k.jpg"
+      ]
+    }
+  }
+}

@@ -1,3 +1,7 @@
+import { lensflare } from 'three/addons/tsl/display/LensflareNode.js';
+import { braziers } from './fires';
+import { createGait } from './gait';
+import { loadProps } from './props';
 import { buildInterior } from './interiors';
 import { buildCrowd } from './crowd';
 import {
@@ -7,6 +11,7 @@ import {
   FogExp2,
   HemisphereLight,
   Group,
+  Mesh,
   PCFShadowMap,
   PointLight,
   PerspectiveCamera,
@@ -15,10 +20,17 @@ import {
   Sprite,
   SpriteNodeMaterial,
   Vector3,
+  type MeshStandardNodeMaterial,
+  type Node,
+  type TextureNode,
 } from 'three/webgpu';
-import { pass, screenUV } from 'three/tsl';
+import {
+  float, getViewPosition, interleavedGradientNoise, pass, screenCoordinate, screenSize, screenUV,
+  texture3D, uniform, vec2, vec3, vec4,
+} from 'three/tsl';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
-import { streetLighting, buildTerrain } from './ground';
+import { buildTerrain } from './ground';
+import { createLightVolume } from './lightvolume';
 import { loadSurfaces } from './surfaces';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -32,8 +44,8 @@ import {
   buildMountains,
   buildPath,
   buildShop,
-  heightAt,
 } from './geometry';
+import { heightAt, onSnow } from './terrain';
 import {
   createAurora,
   createFxClock,
@@ -65,12 +77,14 @@ const arrivalTarget = new Vector3(...views.plaza[3]);
 
 export async function createSnowyChristmasScene(ctx: ViewportContext, hooks: Hooks): Promise<SnowyEveHandle> {
   const { renderer, bag } = ctx;
-  const maps = await loadSurfaces(bag);
+  const [maps, props] = await Promise.all([loadSurfaces(bag), loadProps(bag)]);
+  if (bag.isDisposed) throw new DOMException('Scene closed', 'AbortError');
   const scene = new Scene();
   scene.environment = maps.environment;
-  scene.environmentIntensity = 0.085;
+  scene.environmentIntensity = 0.07;
+  renderer.toneMappingExposure = 0.94;
   scene.background = new Color('#050a13');
-  scene.fog = new FogExp2('#112343', 0.012);
+  scene.fog = new FogExp2('#112343', 0.014);
 
   const camera = new PerspectiveCamera(34, ctx.width / ctx.height, 0.2, 400);
   camera.position.copy(start);
@@ -79,30 +93,34 @@ export async function createSnowyChristmasScene(ctx: ViewportContext, hooks: Hoo
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = PCFShadowMap;
 
+  // Static light is baked once into probes around the village.
+  const light = createLightVolume({ cell: 1, min: [-58, -1, -74], max: [58, 25, 58] });
+  bag.onDispose(light.dispose);
+
   /* ————— Lighting: cool moonlight, warm practicals ————— */
-  const moon = new DirectionalLight('#a0caff', 1.26);
-  moon.position.copy(moonDirection).multiplyScalar(78);
+  // Keep the cool fill low enough to preserve warm pools of light on the snow.
+  const moon = new DirectionalLight('#b2d3ff', 0.31);
+  moon.position.copy(moonDirection).multiplyScalar(110);
   moon.castShadow = true;
   // Only fixed structures cast shadows. Moving lights, snowfall and gift lids do not.
   moon.shadow.autoUpdate = false;
   moon.shadow.needsUpdate = true;
   bag.onDispose(() => moon.shadow.dispose());
-  moon.shadow.mapSize.set(2048, 2048);
-  moon.shadow.camera.left = -37;
-  moon.shadow.camera.right = 37;
-  moon.shadow.camera.top = 37;
-  moon.shadow.camera.bottom = -37;
+  moon.shadow.mapSize.set(4096, 4096);
+  moon.shadow.camera.left = -64;
+  moon.shadow.camera.right = 64;
+  moon.shadow.camera.top = 64;
+  moon.shadow.camera.bottom = -72;
   moon.shadow.camera.near = 1;
-  moon.shadow.camera.far = 155;
-  moon.shadow.bias = -0.00025;
-  moon.shadow.normalBias = 0.046;
-  moon.shadow.radius = 2.4;
+  moon.shadow.camera.far = 230;
+  moon.shadow.bias = -0.00018;
+  moon.shadow.normalBias = 0.05;
+  moon.shadow.radius = 1.65;
   scene.add(moon);
-  scene.add(new HemisphereLight('#88b5ff', '#796660', 0.45));
+  scene.add(new HemisphereLight('#86adff', '#5c6c8c', 0.13));
 
   /* ————— World assembly ————— */
-  const field = streetLighting(bag);
-  const terrain = buildTerrain(maps, field.map, ctx.isWebGPU && !new URLSearchParams(window.location.search).has('noice'), heightAt);
+  const terrain = buildTerrain(maps, light, ctx.isWebGPU && !new URLSearchParams(window.location.search).has('noice'), heightAt);
   camera.layers.enable(1);
   terrain.prepareReflection(camera);
   scene.add(terrain.ground, terrain.pond);
@@ -110,18 +128,21 @@ export async function createSnowyChristmasScene(ctx: ViewportContext, hooks: Hoo
 
   const tree = buildChristmasTree(maps.fir);
   scene.add(buildPath());
-  field.stamp(1, 0, 0, 10.2, 10.2, 1.15);
-  field.stamp(0, 0, 0, 15, 15, 0.8);
   const treeScale = 1.55;
   tree.group.scale.setScalar(treeScale);
   scene.add(tree.group);
-  const hearth = new PointLight('#ff9c43', 9, 9, 2);
+  const hearth = new PointLight('#ff9c43', 15, 9, 2);
   hearth.position.set(0, 3.4, 5.1);
   scene.add(hearth);
+  // Integrate clusters of bulbs instead of adding hundreds of runtime lights.
+  for (let i = 0; i < tree.lights.length; i += 23) {
+    const { x, y, z } = tree.lights[i].clone().multiplyScalar(treeScale);
+    light.emit({ x, y, z, r: 1, g: 0.42, b: 0.1, intensity: 1.65, range: 4.3 });
+  }
 
   const softDot = makeSoftCircleTexture();
-  const village = buildVillage(maps, field, heightAt);
-  const crowd = buildCrowd(softDot, field.map);
+  const village = buildVillage(maps, heightAt, light, props, bag);
+  const crowd = buildCrowd(softDot);
   scene.add(village.group, crowd.group);
   const shop = buildShop(maps);
   shop.position.set(18, 0, -8);
@@ -137,13 +158,24 @@ export async function createSnowyChristmasScene(ctx: ViewportContext, hooks: Hoo
   for (const [x, z] of [
     [-4, 16], [4, 16], [-9, 9], [9, 9], [6, -14],
   ]) {
-    village.sites.push({ x, z, cos: 1, sin: 0, halfWidth: 0.53, halfDepth: 0.53, height: 2.4 });
-    field.stamp(1, x, z, 1.1, 1.1, 1.2);
-    const lantern = buildLantern();
-    village.lamps.push(new Vector3(x, 1.6, z));
-    lantern.position.set(x, heightAt(x, z), z);
-    scene.add(lantern);
+    village.sites.push({ x, z, cos: 1, sin: 0, halfWidth: 0.53, halfDepth: 0.53, height: z === 16 && props.lamp ? 3.56 : 2.4 });
+    const lantern = buildLantern(ctx.isWebGPU && z === 16, !!props.lamp && z === 16);
+    bag.onDispose(() => lantern.light.shadow.dispose());
+    lantern.group.position.set(x, heightAt(x, z), z);
+    scene.add(lantern.group);
+    const at = lantern.light.getWorldPosition(new Vector3());
+    village.lamps.push(at);
+    const { r, g, b } = lantern.light.color;
+    light.emit({ x, y: at.y, z, r, g, b, intensity: lantern.light.intensity, range: 0, bounce: 1 });
   }
+  // The plaza lamp heads become real lights, so their glass and posts shade
+  // the ground under them properly. Light mode keeps only the tree lanterns.
+  const plaza = village.hero.map(at => {
+    const lamp = new PointLight('#ffb877', 42, 13, 2);
+    lamp.position.copy(at);
+    scene.add(lamp);
+    return lamp;
+  });
 
   const giftSpecs: Array<[number, number, number, string]> = [
     [-0.95, 2.02, 0.72, '#9b3038'],
@@ -159,18 +191,19 @@ export async function createSnowyChristmasScene(ctx: ViewportContext, hooks: Hoo
     gift.group.position.set(x * treeScale, 0, z * treeScale);
     gift.group.scale.setScalar(1.28);
     gift.group.rotation.y = Math.sin(x * 31) * 0.29;
-    field.stamp(1, x * treeScale, z * treeScale, size * 3.1, size * 3.1, 1.5);
     scene.add(gift.group);
     return gift;
   });
 
-  const forest = buildForest(maps.fir);
+  const forest = buildForest(maps);
   scene.add(forest.group);
   bag.onDispose(forest.dispose);
   scene.add(buildMountains());
 
   /* ————— FX ————— */
   const clock = createFxClock();
+  const fires = braziers(village.fires, clock, softDot);
+  scene.add(fires.group);
   scene.add(createLampGlows(village.lamps, softDot, clock, 2.35));
   scene.add(createLampGlows(tree.lights.map(p => p.clone().multiplyScalar(treeScale)), softDot, clock));
   const starGlowMaterial = new SpriteNodeMaterial({
@@ -221,6 +254,21 @@ export async function createSnowyChristmasScene(ctx: ViewportContext, hooks: Hoo
   const outside = new Group();
   outside.add(...scene.children.slice());
   scene.add(outside);
+  // Every lit outdoor material reads the baked probes. Interiors keep their own lights.
+  const started = performance.now();
+  const disablePoints = new URLSearchParams(location.search).has('nopoints');
+  if (disablePoints) {
+    outside.traverse(obj => { if (obj instanceof PointLight) obj.visible = false; });
+  }
+  light.strength.value = 0.74;
+  light.bake();
+  outside.traverse(object => {
+    const { material } = object as Mesh;
+    for (const mat of Array.isArray(material) ? material : material ? [material] : []) {
+      if ((mat as MeshStandardNodeMaterial).isMeshStandardNodeMaterial) light.apply(mat as MeshStandardNodeMaterial);
+    }
+  });
+  console.info(`Light volume baked in ${Math.round(performance.now() - started)} ms: ${light.emitters.length} emitters, ${light.occluders.length} occluders`);
   type Room = 'hall' | 'bakery';
   const rooms: Partial<Record<Room, ReturnType<typeof buildInterior>>> = {};
   let active: ReturnType<typeof buildInterior> | undefined;
@@ -240,7 +288,8 @@ export async function createSnowyChristmasScene(ctx: ViewportContext, hooks: Hoo
     if (active) active.group.visible = false;
     outside.visible = !key;
     scene.fog = key ? null : fog;
-    scene.environmentIntensity = key ? 0.045 : 0.085;
+    renderer.toneMappingExposure = key ? 1 : 0.94;
+    scene.environmentIntensity = key ? 0.045 : 0.07;
     active = undefined;
     if (key) {
       if (!rooms[key]) {
@@ -261,6 +310,22 @@ export async function createSnowyChristmasScene(ctx: ViewportContext, hooks: Hoo
   }
   const tour = interactions(ctx, camera, controls, tree, gifts, cabin, village, terrain.pond, shop, room, hooks, finishCinematic, () => cinematic);
   outside.add(tour.sparks);
+  const gait = createGait();
+  const right = new Vector3(), baseEye = new Vector3(), offset = new Vector3();
+  function trackListener(step: number) {
+    camera.updateMatrixWorld();
+    right.setFromMatrixColumn(camera.matrixWorld, 0);
+    const p = camera.position;
+    let distance = 10, pan = 0;
+    if (!active) for (const fire of village.fires) {
+      const d = offset.subVectors(fire, p).length();
+      if (d < distance) {
+        distance = d;
+        pan = offset.dot(right) / Math.max(d, 0.5);
+      }
+    }
+    hooks.ambience((1 - distance / 10) ** 2, pan, !!active, step, step !== 0 && onSnow(p.x, p.z));
+  }
   let capture: ((blob: Blob | null) => void) | undefined;
 
   /* ————— Post-processing: restrained bloom, AgX handles exposure ————— */
@@ -278,14 +343,60 @@ export async function createSnowyChristmasScene(ctx: ViewportContext, hooks: Hoo
     ambient.radius.value = 0.67;
     ambient.thickness.value = 0.74;
     const visibility = ambient.getTextureNode().r.mul(0.72).add(0.28);
-    const glow = bloom(sceneColor, 0.27, 0.2, 1.26);
+    // r187 calls the accessor getTextureNode. Its declaration still says getTexture.
+    const glow = bloom(sceneColor, 0.17, 0.17, 1.35) as ReturnType<typeof bloom> & { getTextureNode(): TextureNode };
+    const flare = lensflare(glow.getTextureNode(), {
+      threshold: float(0.045), ghostSamples: float(3), ghostSpacing: float(0.31),
+      ghostTint: vec3(0.17, 0.19, 0.22), ghostAttenuationFactor: float(6), downSampleRatio: 4,
+    });
     const falloff = screenUV.sub(0.5).length().smoothstep(0.18, 0.78).mul(-0.32).add(1);
-    const radiance = sceneColor.rgb.mul(visibility).add(glow.rgb);
-    post.outputNode = radiance.sub(0.003).max(0).mul(falloff);
+    // Reconstruct a ray up to the first opaque surface. Use the main camera's
+    // uniforms, since the post pass itself renders with a screen-space camera.
+    const depth = scenePass.getTextureNode('depth').r;
+    const view = getViewPosition(screenUV, depth, uniform(camera.projectionMatrixInverse));
+    const ray = uniform(camera.matrixWorld).mul(vec4(view, 0)).xyz;
+    const eye = uniform(camera.position);
+    const outdoors = uniform(1);
+    const noise = interleavedGradientNoise(screenCoordinate);
+    const steps = 12;
+    const step = ray.normalize().mul(ray.length().min(44).div(steps));
+    const distance = step.length();
+    let mist: Node<'vec3'> = vec3(0);
+    for (let i = 0; i < steps; i++) {
+      const at = eye.add(step.mul(noise.add(i)));
+      const coords = at.sub(vec3(light.origin)).div(vec3(light.extent));
+      const energy = texture3D(light.light, coords).rgb.min(3);
+      const density = at.y.max(0).mul(-0.27).exp();
+      mist = mist.add(energy.mul(0.0021).add(vec3(0.00016, 0.00032, 0.00062)).mul(density));
+    }
+    // Thin lens approximation in reciprocal metres. Limit the blur radius so
+    // the near lamp silhouettes soften while the plaza remains legible.
+    const focus = uniform(0.05), aperture = uniform(0);
+    const radius = view.z.negate().max(0.2).reciprocal().sub(focus).abs().mul(aperture).min(3.6);
+    const stride = radius.div(screenSize);
+    let lens = sceneColor.rgb.mul(2);
+    for (let i = 0; i < 10; i++) {
+      const r = Math.sqrt((i + 0.5) / 10), a = i * 2.39996;
+      const tap = vec2(r * Math.cos(a), r * Math.sin(a));
+      lens = lens.add(sceneColor.sample(screenUV.add(tap.mul(stride))).rgb);
+    }
+    const radiance = lens.div(12).mul(visibility).add(glow.rgb).add(mist.mul(distance).mul(outdoors));
+    // Grain is multiplicative so deep shadows retain their black level.
+    const phase = uniform(0);
+    const grain = interleavedGradientNoise(screenCoordinate.add(vec2(phase, phase.mul(3.74))))
+      .sub(0.5).mul(0.058).add(1);
+    post.outputNode = radiance.add(flare.getTextureNode().rgb).sub(0.003).max(0).mul(falloff).mul(grain);
     return {
-      render: () => post.render(),
+      render() {
+        phase.value = Math.floor(clock.time.value * 24) % 127;
+        outdoors.value = active ? 0 : 1;
+        focus.value = roaming ? 1 / 7 : 1 / Math.max(2, camera.position.distanceTo(controls.target));
+        aperture.value = hooks.reduced() ? 0 : roaming || active ? 3.2 : 18;
+        post.render();
+      },
       dispose() {
         post.dispose();
+        flare.dispose();
         glow.dispose();
         ambient.dispose();
         scenePass.dispose();
@@ -301,15 +412,21 @@ export async function createSnowyChristmasScene(ctx: ViewportContext, hooks: Hoo
     act: tour.act,
     steer: tour.steer,
     stopMoving: tour.stopMoving,
-    capture(done) { capture = done; },
+    capture(done) {
+      if (capture) return;
+      capture = done;
+      ctx.requestRender();
+    },
     seek(time) {
       tour.reset();
+      gait.reset();
       cinematicT = Math.max(0, time);
       cinematic = true;
       controls.enabled = false;
     },
     replay() {
       tour.reset();
+      gait.reset();
       cinematic = true;
       cinematicT = 0;
       controls.enabled = false;
@@ -323,12 +440,15 @@ export async function createSnowyChristmasScene(ctx: ViewportContext, hooks: Hoo
         economy = hooks.economy();
         terrain.setEconomy(economy);
         forest.setEconomy(economy);
+        for (const lamp of plaza) lamp.visible = !economy && !disablePoints;
         renderer.setPixelRatio(Math.min(window.devicePixelRatio, economy ? 1 : 1.75));
       }
       snowfall.geometry.instanceCount = hooks.reduced() ? 1200 : economy ? 3500 : 9000;
-      clock.time.value = elapsed;
-      smoke.update(elapsed);
       const time = hooks.reduced() ? 0 : elapsed;
+      clock.time.value = time;
+      crowd.breath.visible = !hooks.reduced() && !economy;
+      fires.update(time);
+      smoke.update(time);
       skyClock.time.value = time;
       farCurtain.visible = !economy;
       if (active) active.update(time);
@@ -336,7 +456,8 @@ export async function createSnowyChristmasScene(ctx: ViewportContext, hooks: Hoo
         crowd.update(time);
         lastCrowdTime = time;
       }
-      tree.star.rotation.y = Math.sin(elapsed * 0.4) * 0.3;
+      tree.star.rotation.y = Math.sin(time * 0.4) * 0.3;
+      let walked = 0;
       if (cinematic) {
         cinematicT = Math.min(cinematicT + dt, CINEMATIC_END);
         const progress = cinematicT / CINEMATIC_END;
@@ -346,18 +467,29 @@ export async function createSnowyChristmasScene(ctx: ViewportContext, hooks: Hoo
         controls.target.lerpVectors(startTarget, arrivalTarget, t);
         camera.lookAt(controls.target);
         if (cinematicT >= CINEMATIC_END) finishCinematic();
-      } else tour.update(dt);
+      } else walked = tour.update(dt);
+      const pose = cinematic || active ? gait.reset() : gait.advance(dt, walked, hooks.reduced());
+      trackListener(pose.step);
       roaming = !active && !cinematic && tour.isRoaming();
+      if (!active && !cinematic) village.updateProps(camera.position, economy);
       project(dt);
     },
     render() {
-      if (usePost && !economy) {
-        post ??= createPipeline();
-        post.render();
-      } else {
-        post?.dispose();
-        post = undefined;
-        renderer.render(scene, camera);
+      baseEye.copy(camera.position);
+      camera.position.addScaledVector(right, gait.pose.sway);
+      camera.position.y += gait.pose.rise;
+      try {
+        if (usePost && !economy) {
+          post ??= createPipeline();
+          post.render();
+        } else {
+          post?.dispose();
+          post = undefined;
+          renderer.render(scene, camera);
+        }
+      } finally {
+        camera.position.copy(baseEye);
+        camera.updateMatrixWorld();
       }
       if (capture) {
         const done = capture;

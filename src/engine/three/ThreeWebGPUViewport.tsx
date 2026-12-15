@@ -18,6 +18,7 @@ export interface ViewportContext {
   width: number;
   height: number;
   bag: DisposableBag;
+  requestRender: () => void;
 }
 
 export interface SceneController {
@@ -29,6 +30,8 @@ export interface SceneController {
   seek?: (time: number) => void;
   render?: () => void | Promise<void>;
   resize?: (width: number, height: number) => void;
+  /** Save the next rendered frame, when the scene supports it. */
+  capture?: (done: (blob: Blob | null) => void) => void;
 }
 
 interface ThreeWebGPUViewportProps {
@@ -117,6 +120,7 @@ export default function ThreeWebGPUViewport({
         const isWebGPU = Boolean((renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend);
         callbacksRef.current.onBackend(isWebGPU ? 'webgpu' : 'webgl2');
 
+        let redraw = false;
         const controller = await setupRef.current({
           renderer,
           canvas,
@@ -124,6 +128,7 @@ export default function ThreeWebGPUViewport({
           width: host.clientWidth,
           height: host.clientHeight,
           bag,
+          requestRender: () => { redraw = true; },
         });
         if (disposed) {
           disposeObject(controller.scene);
@@ -140,6 +145,7 @@ export default function ThreeWebGPUViewport({
           controller.camera.aspect = width / height;
           controller.camera.updateProjectionMatrix();
           controller.resize?.(width, height);
+          redraw = true;
         };
         window.addEventListener('resize', handleResize);
         bag.onDispose(() => window.removeEventListener('resize', handleResize));
@@ -162,7 +168,8 @@ export default function ThreeWebGPUViewport({
           if (disposed || active) throw new Error('Viewport unavailable or busy');
           elapsed = time;
           if (seek) controller.seek?.(time);
-          controller.update(dt, elapsed);
+          // Repaint a paused frame without advancing controls, walking or effects.
+          if (!announced || !pausedRef.current || dt || seek) controller.update(dt, elapsed);
           active = renderFrame();
           try {
             await active;
@@ -177,7 +184,8 @@ export default function ThreeWebGPUViewport({
           // Account for skipped frames on slow devices without jumping after tab suspension.
           const dt = Math.max(0, Math.min((now - last) / 1000, 0.25));
           last = now;
-          if (announced && pausedRef.current) { metrics?.clear(); return; }
+          if (announced && pausedRef.current && !redraw) { metrics?.clear(); return; }
+          redraw = false;
           void draw(pausedRef.current ? 0 : dt).catch(fail);
         };
         // Deterministic stepping for QA/recording and throttled embedded browsers.
@@ -186,6 +194,51 @@ export default function ThreeWebGPUViewport({
           step: (dt = 1 / 60) => draw(dt),
           setTime: (time: number) => draw(0, time, true),
           backend: (isWebGPU ? 'webgpu' : 'webgl2') as RenderBackend,
+          ...(import.meta.env.DEV ? {
+            scene: controller.scene,
+            camera: controller.camera,
+            renderer,
+            act: (action: string) => (controller as { act?: (action: string) => void }).act?.(action),
+            // Renders one frame and resolves with a JPEG of the canvas alone. It
+            // copies the swap chain texture, so it also works while the tab is
+            // hidden and toBlob() would return black.
+            async snapshot(quality = 0.86) {
+              await draw(0);
+              const device = (renderer!.backend as { device?: GPUDevice }).device;
+              const context = canvas.getContext('webgpu');
+              if (!device || !context) return null;
+              const texture = context.getCurrentTexture();
+              const width = texture.width, height = texture.height;
+              const bytesPerRow = Math.ceil(width * 4 / 256) * 256;
+              const buffer = device.createBuffer({ size: bytesPerRow * height, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+              try {
+                const encoder = device.createCommandEncoder();
+                encoder.copyTextureToBuffer({ texture }, { buffer, bytesPerRow }, { width, height });
+                device.queue.submit([encoder.finish()]);
+                await buffer.mapAsync(GPUMapMode.READ);
+                const source = new Uint8Array(buffer.getMappedRange());
+                const bgra = texture.format.startsWith('bgra');
+                const page = document.createElement('canvas');
+                page.width = width; page.height = height;
+                const ctx2d = page.getContext('2d')!;
+                const image = ctx2d.createImageData(width, height);
+                for (let y = 0; y < height; y++) {
+                  const row = y * bytesPerRow, out = y * width * 4;
+                  for (let x = 0; x < width; x++) {
+                    const s = row + x * 4, o = out + x * 4;
+                    image.data[o] = source[s + (bgra ? 2 : 0)];
+                    image.data[o + 1] = source[s + 1];
+                    image.data[o + 2] = source[s + (bgra ? 0 : 2)];
+                    image.data[o + 3] = 255;
+                  }
+                }
+                ctx2d.putImageData(image, 0, 0);
+                return page.toDataURL('image/jpeg', quality);
+              } finally {
+                buffer.destroy();
+              }
+            },
+          } : {}),
         };
         (window as unknown as { __STAGE__?: typeof stage }).__STAGE__ = stage;
         bag.onDispose(() => {

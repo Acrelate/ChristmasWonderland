@@ -22,45 +22,12 @@ import {
 } from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { color, mix, mx_noise_float, positionWorld, texture, uv } from 'three/tsl';
+import { heightAt, smooth, valueNoise } from './terrain';
 import { mulberry32 } from './textures';
 import { glazing, type Surfaces } from './surfaces';
 
 let rng = mulberry32(20261225);
 const rand = (a: number, b: number) => a + rng() * (b - a);
-
-/* ————— Terrain height field (shared by geometry and object placement) ————— */
-
-function hash2(x: number, y: number) {
-  const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
-  return s - Math.floor(s);
-}
-
-function valueNoise(x: number, y: number) {
-  const xi = Math.floor(x);
-  const yi = Math.floor(y);
-  const xf = x - xi;
-  const yf = y - yi;
-  const u = xf * xf * (3 - 2 * xf);
-  const v = yf * yf * (3 - 2 * yf);
-  const a = hash2(xi, yi);
-  const b = hash2(xi + 1, yi);
-  const c = hash2(xi, yi + 1);
-  const d = hash2(xi + 1, yi + 1);
-  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
-}
-
-const smooth = (a: number, b: number, x: number) => {
-  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
-  return t * t * (3 - 2 * t);
-};
-
-/** Flat near the village, gently rolling towards the forest. */
-export function heightAt(x: number, z: number) {
-  const distance = Math.hypot(x, z);
-  const mask = smooth(39, 54, distance);
-  if (Math.hypot(x - 24, z - 3) < 9) return 0;
-  return ((valueNoise(x * 0.09, z * 0.09) - 0.5) * 3.2 + (valueNoise(x * 0.6, z * 0.6) - 0.5) * 0.1) * mask;
-}
 
 /* ————— The Christmas tree ————— */
 
@@ -251,7 +218,7 @@ export function buildChristmasTree(fir: Texture) {
   const star = new Mesh(new ExtrudeGeometry(shape, { depth: 0.1, bevelEnabled: true, bevelSegments: 2, steps: 1, bevelSize: 0.03, bevelThickness: 0.03 }), starMaterial);
   star.position.set(0, 7.35, 0);
   group.add(star);
-  const starLight = new PointLight('#ffd9a0', 26, 16, 2);
+  const starLight = new PointLight('#ffd9a0', 60, 26, 2);
   starLight.position.set(0, 7.4, 0);
   group.add(starLight);
 
@@ -262,9 +229,9 @@ export function buildChristmasTree(fir: Texture) {
 
 export function buildCabin(maps: Surfaces) {
   const group = new Group();
-  const timber = new MeshStandardNodeMaterial({ map: maps.wood, normalMap: maps.woodNormal, roughness: 0.85 });
+  const timber = new MeshStandardNodeMaterial({ map: maps.planks.diffuse ?? maps.wood, normalMap: maps.planks.normal ?? maps.woodNormal, roughness: 0.85 });
   const darkWood = new MeshStandardNodeMaterial({ color: new Color('#2c1e12'), roughness: 0.9 });
-  const roofMat = new MeshStandardNodeMaterial({ color: new Color('#2c3644'), roughness: 0.8 });
+  const roofMat = new MeshStandardNodeMaterial({ map: maps.tiles.diffuse, normalMap: maps.tiles.normal, color: '#acb9cd', roughness: 0.76 });
   const snowMat = new MeshStandardNodeMaterial({ color: new Color('#e6eef8'), roughness: 0.9 });
 
   const walls = new Mesh(new BoxGeometry(4.4, 2.7, 3.4), timber);
@@ -313,7 +280,7 @@ export function buildCabin(maps: Surfaces) {
   group.add(chimneyLip);
 
   // Two glowing windows and a door on the front wall.
-  const windowMaterial = glazing(maps.atlas, 'cabin');
+  const windowMaterial = glazing(maps, 'cabin');
   for (const x of [-1.15, 1.15]) {
     const frame = new Mesh(new BoxGeometry(0.95, 1.05, 0.07), darkWood);
     frame.position.set(x, 1.5, 1.72);
@@ -345,7 +312,7 @@ export function buildCabin(maps: Surfaces) {
   step.position.set(0, 0.04, 1.98);
   group.add(step);
 
-  const porchLight = new PointLight('#ffb46a', 7, 6, 2);
+  const porchLight = new PointLight('#ffb46a', 24, 11, 2);
   porchLight.position.set(0, 2.0, 2.3);
   group.add(porchLight);
 
@@ -354,44 +321,56 @@ export function buildCabin(maps: Surfaces) {
 
 /* ————— Path lanterns ————— */
 
-export function buildLantern() {
+export function buildLantern(shadows: boolean, iron: boolean) {
   const group = new Group();
-  const metal = new MeshStandardNodeMaterial({ color: new Color('#3a3230'), metalness: 0.6, roughness: 0.5 });
-  const post = new Mesh(new CylinderGeometry(0.05, 0.08, 1.5, 8), metal);
-  post.position.y = 0.75;
-  post.castShadow = true;
-  group.add(post);
-  const housing = new MeshBasicNodeMaterial();
-  const hot = uv().sub(0.5).length().smoothstep(0.09, 0.69).oneMinus();
-  housing.colorNode = mix(color('#fd8f22'), color('#ffe9ab').mul(3.4), hot);
-  const glass = new Mesh(new BoxGeometry(0.3, 0.36, 0.3), housing);
-  glass.position.y = 1.6;
-  group.add(glass);
-  const trim = [
-    new BoxGeometry(0.39, 0.052, 0.39).translate(0, 1.4, 0),
-    new BoxGeometry(0.41, 0.042, 0.41).translate(0, 1.79, 0),
-    new CylinderGeometry(0.095, 0.16, 0.36, 12).translate(0, 0.25, 0),
-    new CylinderGeometry(0.16, 0.062, 0.17, 12).translate(0, 1.29, 0),
-    new SphereGeometry(0.054, 10, 8).translate(0, 2.08, 0),
-  ];
-  for (const x of [-0.152, 0.152]) for (const z of [-0.152, 0.152])
-    trim.push(new BoxGeometry(0.032, 0.39, 0.032).translate(x, 1.6, z));
-  group.add(new Mesh(mergeGeometries(trim), metal));
-  const roof = new Mesh(new ConeGeometry(0.32, 0.26, 4), metal);
-  roof.position.y = 1.92;
-  roof.rotation.y = Math.PI / 4;
-  group.add(roof);
-  const snowCap = new Mesh(new ConeGeometry(0.33, 0.1, 4), new MeshStandardNodeMaterial({ color: new Color('#e6eef8'), roughness: 0.9 }));
-  snowCap.position.y = 2.02;
-  snowCap.rotation.y = Math.PI / 4;
-  group.add(snowCap);
-  const base = new Mesh(new BoxGeometry(0.3, 0.1, 0.3), metal);
-  base.position.y = 0.05;
-  group.add(base);
-  const light = new PointLight('#ffc98a', 7, 6.5, 2);
-  light.position.y = 1.6;
+  if (!iron) {
+    const metal = new MeshStandardNodeMaterial({ color: new Color('#3a3230'), metalness: 0.6, roughness: 0.5 });
+    const post = new Mesh(new CylinderGeometry(0.05, 0.08, 1.5, 8), metal);
+    post.position.y = 0.75;
+    post.castShadow = true;
+    group.add(post);
+    const housing = new MeshBasicNodeMaterial();
+    const hot = uv().sub(0.5).length().smoothstep(0.09, 0.69).oneMinus();
+    housing.colorNode = mix(color('#fd8f22'), color('#ffe9ab').mul(3.4), hot);
+    const glass = new Mesh(new BoxGeometry(0.3, 0.36, 0.3), housing);
+    glass.position.y = 1.6;
+    group.add(glass);
+    const trim = [
+      new BoxGeometry(0.39, 0.052, 0.39).translate(0, 1.4, 0),
+      new BoxGeometry(0.41, 0.042, 0.41).translate(0, 1.79, 0),
+      new CylinderGeometry(0.095, 0.16, 0.36, 12).translate(0, 0.25, 0),
+      new CylinderGeometry(0.16, 0.062, 0.17, 12).translate(0, 1.29, 0),
+      new SphereGeometry(0.054, 10, 8).translate(0, 2.08, 0),
+    ];
+    for (const x of [-0.152, 0.152]) for (const z of [-0.152, 0.152])
+      trim.push(new BoxGeometry(0.032, 0.39, 0.032).translate(x, 1.6, z));
+    group.add(new Mesh(mergeGeometries(trim), metal));
+    const roof = new Mesh(new ConeGeometry(0.32, 0.26, 4), metal);
+    roof.position.y = 1.92;
+    roof.rotation.y = Math.PI / 4;
+    group.add(roof);
+    const snowCap = new Mesh(new ConeGeometry(0.33, 0.1, 4), new MeshStandardNodeMaterial({ color: new Color('#e6eef8'), roughness: 0.9 }));
+    snowCap.position.y = 2.02;
+    snowCap.rotation.y = Math.PI / 4;
+    group.add(snowCap);
+    const base = new Mesh(new BoxGeometry(0.3, 0.1, 0.3), metal);
+    base.position.y = 0.05;
+    group.add(base);
+  }
+  // A real street lamp: 30 cd. The shadow is rendered once, since the scene
+  // around a lantern is fixed. WebGL2 keeps its texture budget for surfaces.
+  const light = new PointLight('#ffb66c', 30, 13, 2);
+  light.position.y = iron ? 3.26 * 0.83 : 1.6;
+  light.castShadow = shadows;
+  light.shadow.mapSize.set(512, 512);
+  light.shadow.camera.near = 0.25;
+  light.shadow.camera.far = 15;
+  light.shadow.bias = -0.006;
+  light.shadow.normalBias = 0.04;
+  light.shadow.autoUpdate = false;
+  light.shadow.needsUpdate = true;
   group.add(light);
-  return group;
+  return { group, light };
 }
 
 /* ————— Gifts under the tree ————— */
@@ -484,7 +463,7 @@ function spruceGeometry(detail: number) {
   return geo;
 }
 
-export function buildForest(fir: Texture) {
+export function buildForest({ fir, bark: pine }: Surfaces) {
   const group = new Group();
   const random = mulberry32(752);
   const material = new MeshStandardNodeMaterial({
@@ -499,7 +478,7 @@ export function buildForest(fir: Texture) {
   distant.colorNode = mix(color('#0b2034'), color('#486686'), needle.g.mul(2.1));
   distant.opacityNode = needle.a;
   const trunk = new CylinderGeometry(0.044, 0.202, 10.6, 7).translate(0, 4.58, 0);
-  const bark = new MeshStandardNodeMaterial({ color: '#4d3429', roughness: 1 });
+  const bark = new MeshStandardNodeMaterial({ map: pine.diffuse, normalMap: pine.normal, color: pine.diffuse ? '#e3dbd0' : '#4d3429', roughness: 0.93 });
   const dummy = new Object3D();
   const bands: [number, number][][] = [[], [], []];
   // Near trees occupy gaps beside the houses, around the water and along the path.
@@ -623,12 +602,12 @@ export function buildPath() {
 
 export function buildShop(maps: Surfaces) {
   const group = new Group();
-  const timber = new MeshStandardNodeMaterial({ map: maps.wood, normalMap: maps.woodNormal });
+  const timber = new MeshStandardNodeMaterial({ map: maps.planks.diffuse ?? maps.wood, normalMap: maps.planks.normal ?? maps.woodNormal });
   const spruce = new MeshStandardNodeMaterial({ color: '#174943' });
   const red = new MeshStandardNodeMaterial({ color: '#ad2937' });
   const cream = new MeshStandardNodeMaterial({ color: '#ffe7c4' });
   const snow = new MeshStandardNodeMaterial({ color: '#e2efff', roughness: 0.95 });
-  const window = glazing(maps.atlas, 'shop');
+  const window = glazing(maps, 'shop');
   const bulb = new MeshBasicNodeMaterial({ color: new Color('#ffcb71').multiplyScalar(3) });
   const cube = new BoxGeometry();
   function block(mat: MeshStandardNodeMaterial | MeshBasicNodeMaterial, x: number, y: number, z: number, w: number, h: number, d: number) {
@@ -658,7 +637,7 @@ export function buildShop(maps: Surfaces) {
     dummy.updateMatrix();
     lamps.setMatrixAt(i + 8, dummy.matrix);
   }
-  const spill = new PointLight('#ffb055', 9, 5, 2);
+  const spill = new PointLight('#ffb055', 30, 12, 2);
   spill.position.set(0, 1.65, 2.55);
   group.add(lamps, spill);
   const wreath = new Mesh(new TorusGeometry(0.31, 0.09, 8, 28), spruce);

@@ -16,7 +16,7 @@ export default function SnowyChristmasEveScene() {
   const soundRef = useRef<SoundscapeController | null>(null);
   const handleRef = useRef<SnowyEveHandle | null>(null);
   const [hint, setHint] = useState(true);
-  const [stop, setStop] = useState(0);
+  const [stop, setStop] = useState<number | null>(0);
   const [panel, setPanel] = useState<Place | 'gift' | null>(null);
   const [menu, setMenu] = useState<'views' | 'settings' | null>(null);
   const [notice, setNotice] = useState('');
@@ -34,8 +34,11 @@ export default function SnowyChristmasEveScene() {
       economy: () => state.current.economy,
       reduced: () => state.current.reduced,
       chime: () => soundRef.current?.chime(),
+      ambience: (...args) => soundRef.current?.ambience(...args),
     });
+    if (ctx.bag.isDisposed) return handle;
     handleRef.current = handle;
+    ctx.bag.onDispose(() => { if (handleRef.current === handle) handleRef.current = null; });
     if (returning.current) handle.act('skip');
     return handle;
   }, []);
@@ -51,14 +54,14 @@ export default function SnowyChristmasEveScene() {
 
   useEffect(() => {
     let cancelled = false;
-    void soundRef.current?.setMuted(runtime.muted).catch(() => {
+    void soundRef.current?.setMuted(runtime.muted || runtime.paused).catch(() => {
       if (!cancelled) {
         state.current.runtime.setMuted(true);
         setNotice('未能开启声音，请重试');
       }
     });
     return () => { cancelled = true; };
-  }, [runtime.muted]);
+  }, [runtime.muted, runtime.paused]);
 
   useEffect(() => {
     if (runtime.replayToken) handleRef.current?.replay();
@@ -175,7 +178,7 @@ export default function SnowyChristmasEveScene() {
               <label className="flex items-center gap-2 pt-3"><input type="checkbox" checked={economy}
                 onChange={e => setEconomy(e.target.checked)} />轻量画质 · 减少雪花，关闭辉光与反射</label>
               <label className="flex items-center gap-2 py-3"><input type="checkbox" checked={reduced}
-                onChange={e => setReduced(e.target.checked)} />减少动态效果，跳过开场</label>
+                onChange={e => setReduced(e.target.checked)} />减少动态效果 · 关闭步行起伏，跳过开场</label>
               <p>室外拖动转头，滚轮或双指开合前后移动。WASD 或方向键移动，Shift 加速，Q 降 E 升。触屏用左侧摇杆移动、右侧箭头升降。「步行」落到街面，定位键回广场。室内拖动环视、缩放。按 H 隐藏界面，按 R 重播。</p>
             </>}
           </section>
@@ -192,8 +195,8 @@ export default function SnowyChristmasEveScene() {
             {panel === 'market' && <button className="hud-button" onClick={() => act('stalls')}>走进摊街<ChevronRight /></button>}
             {panel === 'stalls' && <div className="flex items-center justify-between">
               <button className="hud-button" disabled={!stop || runtime.paused} onClick={() => act('reverse')}>后退</button>
-              <span>{stop + 1} / 6</span>
-              <button className="hud-button" disabled={stop === 5 || runtime.paused} onClick={() => act('forward')}>前进</button>
+              <span>{stop === null ? '前往摊街…' : `${stop + 1} / 6`}</span>
+              <button className="hud-button" disabled={stop === null || stop === 5 || runtime.paused} onClick={() => act('forward')}>前进</button>
             </div>}
             {panel === 'cabin' && <Link className="room-link" to="/parlour"><House />进入壁炉小屋<ChevronRight /></Link>}
           </section>
@@ -209,7 +212,7 @@ export default function SnowyChristmasEveScene() {
           <button className="hud-button" aria-expanded={menu === 'views'} onClick={() => setMenu(menu === 'views' ? null : 'views')}>
             <Compass />探索
           </button>
-          <button className="hud-button" disabled={runtime.paused} title="保存无界面截图" aria-label="截图" onClick={capture}><Camera /></button>
+          <button className="hud-button" title="保存无界面截图" aria-label="截图" onClick={capture}><Camera /></button>
           <button className="hud-button" aria-label="设置" aria-expanded={menu === 'settings'}
             onClick={() => setMenu(menu === 'settings' ? null : 'settings')}><Settings2 /></button>
         </div>

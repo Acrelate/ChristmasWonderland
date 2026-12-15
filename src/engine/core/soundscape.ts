@@ -33,6 +33,8 @@ export class SoundscapeController {
   private nextMotifStart = 0;
   private revision = 0;
   private started = false;
+  private effects?: { fire: GainNode; pan: StereoPannerNode; wind: GainNode; steps: AudioBuffer; bus: AudioNode };
+  private lastSpatial = -1;
 
   get isMuted() {
     return !this.started;
@@ -142,6 +144,27 @@ export class SoundscapeController {
     breathLfo.start();
 
     noise.start();
+
+    // A loop of overlapping decaying transients, filtered and panned toward
+    // the nearest stove. Reuse the existing noise bed for footstep transients.
+    const fire = ctx.createGain(), pan = ctx.createStereoPanner();
+    fire.gain.value = 0;
+    const crackle = ctx.createBufferSource();
+    const embers = ctx.createBuffer(1, ctx.sampleRate * 7, ctx.sampleRate);
+    const samples = embers.getChannelData(0);
+    let envelope = 0, rumble = 0;
+    for (let i = 0; i < samples.length; i++) {
+      const white = Math.random() * 2 - 1;
+      if (Math.random() < 36 / ctx.sampleRate) envelope = Math.random() ** 3 * 0.75;
+      rumble += (white - rumble) * 0.057;
+      samples[i] = white * envelope + rumble * 0.33;
+      envelope *= Math.exp(-175 / ctx.sampleRate);
+    }
+    crackle.buffer = embers;
+    crackle.loop = true;
+    crackle.connect(fire).connect(pan).connect(compressor);
+    crackle.start();
+    this.effects = { fire, pan, wind: windGain, steps: noise.buffer, bus: compressor };
   }
 
   /** One music-box note: fundamental + two decaying partials. */
@@ -204,6 +227,31 @@ export class SoundscapeController {
     this.started = true;
   }
 
+  ambience(fire: number, pan: number, indoors: boolean, step: number, snow: boolean) {
+    const ctx = this.ctx, fx = this.effects;
+    if (!ctx || !fx || !this.started) return;
+    const now = ctx.currentTime;
+    if (now - this.lastSpatial >= 0.05) {
+      this.lastSpatial = now;
+      fx.fire.gain.setTargetAtTime(fire * 0.52, now, 0.11);
+      fx.pan.pan.setTargetAtTime(pan * 0.9, now, 0.075);
+      fx.wind.gain.setTargetAtTime(indoors ? 0.025 : 0.16, now, 0.36);
+    }
+    if (!step || indoors) return;
+    const sound = ctx.createBufferSource(), tone = ctx.createBiquadFilter();
+    const gain = ctx.createGain(), side = ctx.createStereoPanner();
+    sound.buffer = fx.steps;
+    sound.playbackRate.value = 0.89 + Math.random() * 0.18;
+    tone.type = snow ? 'bandpass' : 'lowpass';
+    tone.frequency.value = snow ? 1520 : 540;
+    side.pan.value = step * 0.17;
+    gain.gain.setValueAtTime(0, now);
+    gain.gain.linearRampToValueAtTime(snow ? 0.32 : 0.22, now + 0.009);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + (snow ? 0.23 : 0.145));
+    sound.connect(tone).connect(gain).connect(side).connect(fx.bus);
+    sound.start(now, Math.random() * 11, 0.3);
+  }
+
   chime() {
     if (!this.started || !this.ctx || !this.master) return;
     const ctx = this.ctx;
@@ -216,6 +264,7 @@ export class SoundscapeController {
     this.motifTimer = null;
     this.started = false;
     if (this.ctx && this.ctx.state !== 'closed') await this.ctx.close();
+    this.effects = undefined;
     this.ctx = null;
   }
 }

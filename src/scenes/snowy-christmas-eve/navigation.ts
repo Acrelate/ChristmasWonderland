@@ -1,6 +1,6 @@
 import { MathUtils, Vector2, Vector3, type PerspectiveCamera } from 'three/webgpu';
 import type { ViewportContext } from '@/engine/three/ThreeWebGPUViewport';
-import { heightAt } from './geometry';
+import { heightAt } from './terrain.ts';
 
 export interface Footprint {
   x: number; z: number; cos: number; sin: number; halfWidth: number; halfDepth: number; height: number;
@@ -8,7 +8,7 @@ export interface Footprint {
 
 const directions = new Set(['KeyW', 'KeyS', 'KeyA', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyQ', 'KeyE']);
 const clamp = MathUtils.clamp;
-const eye = 1.68;
+export const eyeHeight = 1.68;
 
 // Outdoor navigation shares the camera and look target with guided shots.
 // A short horizontal step slides along walls instead of clipping through them.
@@ -22,7 +22,7 @@ export function navigation(ctx: ViewportContext, camera: PerspectiveCamera, targ
   let fast = false;
   const pos = camera.position;
   function clearance(x: number, z: number) {
-    let floor = heightAt(x, z) + eye;
+    let floor = heightAt(x, z) + eyeHeight;
     const radius = Math.hypot(x, z);
     if (radius < 6) floor = Math.max(floor, 14 - radius * 1.8);
     for (const site of sites) {
@@ -42,7 +42,7 @@ export function navigation(ctx: ViewportContext, camera: PerspectiveCamera, targ
     for (let i = 0; i < steps; i++) {
       const x = clamp(pos.x + dx / steps, -46, 46);
       const z = clamp(pos.z + dz / steps, -65, 49);
-      const ground = heightAt(pos.x, pos.z) + eye;
+      const ground = heightAt(pos.x, pos.z) + eyeHeight;
       const follow = pos.y <= ground + 0.02 && dy <= 0;
       if (clearance(x, pos.z) <= pos.y + 0.14) pos.x = x;
       if (clearance(pos.x, z) <= pos.y + 0.14) pos.z = z;
@@ -60,8 +60,8 @@ export function navigation(ctx: ViewportContext, camera: PerspectiveCamera, targ
       for (let i = 0; i < (r ? 24 : 1); i++) {
         const angle = yaw + i * Math.PI / 12;
         const x = pos.x + r * Math.sin(angle), z = pos.z + r * Math.cos(angle);
-        if (clearance(x, z) > heightAt(x, z) + eye) continue;
-        pos.set(x, heightAt(x, z) + eye, z);
+        if (clearance(x, z) > heightAt(x, z) + eyeHeight) continue;
+        pos.set(x, heightAt(x, z) + eyeHeight, z);
         look(angle, 0.05);
         return;
       }
@@ -128,18 +128,23 @@ export function navigation(ctx: ViewportContext, camera: PerspectiveCamera, targ
     else lift = vertical;
   }
   function update(dt: number) {
-    if (!enabled()) { reset(); return; }
+    if (!enabled()) { reset(); return 0; }
     const held = (key: string, arrow?: string) => Number(keys.has(key) || (!!arrow && keys.has(arrow)));
     const right = held('KeyD', 'ArrowRight') - held('KeyA', 'ArrowLeft') + stick.x;
     const forward = held('KeyW', 'ArrowUp') - held('KeyS', 'ArrowDown') + stick.y;
-    const vertical = held('KeyE') - held('KeyQ') + lift;
-    if (!right && !forward && !vertical) return;
-    const step = Math.min(dt, 0.1) * (fast ? 12 : 5) / Math.max(1, Math.hypot(right, forward, vertical));
+    const liftInput = held('KeyE') - held('KeyQ') + lift;
+    const grounded = liftInput <= 0 && pos.y <= heightAt(pos.x, pos.z) + eyeHeight + 0.02;
+    const vertical = grounded ? 0 : liftInput;
+    if (!right && !forward && !vertical) return 0;
+    const { x, z } = pos;
+    const speed = grounded ? (fast ? 5.6 : 2.2) : (fast ? 12 : 5);
+    const step = Math.min(dt, 0.1) * speed / Math.max(1, Math.hypot(right, forward, vertical));
     camera.getWorldDirection(direction);
     direction.y = 0;
     direction.normalize();
     move((direction.x * forward - direction.z * right) * step, vertical * step,
       (direction.z * forward + direction.x * right) * step);
+    return grounded ? Math.hypot(pos.x - x, pos.z - z) : 0;
   }
 
   window.addEventListener('keydown', down);
