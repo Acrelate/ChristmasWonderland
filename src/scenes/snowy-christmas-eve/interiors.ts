@@ -1,8 +1,10 @@
 import {
-  BoxGeometry, CanvasTexture, Color, CylinderGeometry, Group, HemisphereLight, InstancedMesh, Matrix4,
+  DoubleSide, BoxGeometry, CanvasTexture, Color, CylinderGeometry, Group, HemisphereLight, InstancedMesh, Matrix4,
   MeshBasicNodeMaterial, MeshStandardNodeMaterial, Object3D, PlaneGeometry, PointLight, SphereGeometry,
   SRGBColorSpace, TorusGeometry, type BufferGeometry, type Material, type Texture,
 } from 'three/webgpu';
+import { color, mix, mx_noise_float, normalMap, normalWorld, positionWorld, texture, uniform, uv, vec2 } from 'three/tsl';
+import type { Surfaces } from './surfaces';
 import { mulberry32 } from './textures';
 
 function artwork(kind: 'menu' | 'rug' | 'view' | 'post' | 'bakery') {
@@ -84,7 +86,7 @@ function artwork(kind: 'menu' | 'rug' | 'view' | 'post' | 'bakery') {
   return map;
 }
 
-export function buildInterior(kind: 'post' | 'bakery', wood: Texture, soft: Texture) {
+export function buildInterior(kind: 'post' | 'bakery', maps: Surfaces, soft: Texture) {
   const bakery = kind === 'bakery';
   const group = new Group(), rand = mulberry32(994);
   const cube = new BoxGeometry(), ball = new SphereGeometry(0.5, 16, 12);
@@ -93,11 +95,23 @@ export function buildInterior(kind: 'post' | 'bakery', wood: Texture, soft: Text
   const ring = new TorusGeometry(0.4, 0.1, 10, 36);
   const plane = new PlaneGeometry();
   const paint = (color: string) => new MeshStandardNodeMaterial({ color, roughness: 0.81 });
-  const walnut = new MeshStandardNodeMaterial({ map: wood, color: '#ffc49e' });
+  const walnut = new MeshStandardNodeMaterial({ map: maps.wood, normalMap: maps.woodNormal, roughness: 0.49 });
   const oak = paint('#874026'), dark = paint('#351914'), red = paint('#a42330'), blue = paint('#224a58');
   const green = paint('#104437'), spruce = paint('#236042'), paper = paint('#ffdfa7'), kraft = paint('#bd7542');
   const wall = paint(bakery ? '#a95735' : '#24504b');
-  const brass = new MeshStandardNodeMaterial({ color: '#f7ae43', roughness: 0.3, metalness: 0.4 });
+  const brass = new MeshStandardNodeMaterial({ color: '#f7bc67', roughness: 0.21, metalness: 0.77 });
+  const leaves = new MeshStandardNodeMaterial({ map: maps.fir, side: DoubleSide, alphaTest: 0.49, roughness: 0.9 });
+  const face = positionWorld.x.mul(normalWorld.z).sub(positionWorld.z.mul(normalWorld.x));
+  const wallUV = vec2(face, positionWorld.y).mul(0.39);
+  if (bakery) {
+    wall.colorNode = texture(maps.brick, wallUV).rgb;
+    if (maps.brickNormal) wall.normalNode = normalMap(texture(maps.brickNormal, wallUV).rgb);
+  }
+  const grain = texture(maps.wood, vec2(positionWorld.x, positionWorld.y.add(positionWorld.z)).mul(0.65));
+  for (const mat of [oak, red, green, dark, blue]) {
+    mat.colorNode = color(mat.color).mul(grain.r.mul(6.2).add(0.47));
+    mat.roughnessNode = grain.r.mul(1.4).add(0.31);
+  }
   const glow = new MeshBasicNodeMaterial({ color: new Color('#ffb457').multiplyScalar(3.2) });
   const shadow = new MeshBasicNodeMaterial({ map: soft, transparent: true, color: '#1c0800', opacity: 0.83, depthWrite: false });
   const batches = new Map<BufferGeometry, Map<Material, Matrix4[]>>();
@@ -119,7 +133,7 @@ export function buildInterior(kind: 'post' | 'bakery', wood: Texture, soft: Text
     group.add(light);
     return light;
   }
-  group.add(new HemisphereLight('#ffe4c4', '#9c5642', 1.28));
+  group.add(new HemisphereLight('#c0cef0', '#a45735', 0.63));
   add(wall, 0, 2.6, -4.1, 12, 5.2, 0.2);
   add(walnut, 0, 5.14, 1.5, 12, 0.3, 11);
   for (let j = -12; j <= 12; j++) {
@@ -155,11 +169,12 @@ export function buildInterior(kind: 'post' | 'bakery', wood: Texture, soft: Text
     lamp(lx, 2.83, -0.87, 10);
   }
   lamp(0, 3.2, -2.96, 4);
-  lamp(0, 2.8, 2.4, 9, '#ffce92');
+  lamp(0, 2.8, 2.4, 5, '#ffce92');
   add(new MeshBasicNodeMaterial({ map: artwork(kind) }), 0, 3.84, -3.61, 3.79, 0.84, 0.08);
   for (let i = 0; i <= 110; i++) {
     const x = (i - 55) * 0.104, y = 4.8 - Math.abs(Math.sin(i / 110 * Math.PI * 5)) * 0.39;
-    add(i % 3 ? green : spruce, x, y, -3.43, 0.47, 0.26, 0.32, ball, Math.sin(i * 2));
+    add(leaves, x, y, -3.43, 0.61, 0.5, 1, plane, Math.sin(i * 2) * 2, -0.32, Math.sin(i));
+    add(leaves, x, y + 0.04, -3.35, 0.44, 0.48, 1, plane, 1.24 + Math.cos(i), -0.45, 0.3);
     if (i % 2 === 0) add(glow, x, y - 0.08, -3.23, 0.071, 0.081, 0.071, ball);
     if (i % 5 === 0) add(i % 10 ? brass : red, x, y - 0.17, -3.29, 0.16, 0.16, 0.16, ball);
   }
@@ -170,8 +185,11 @@ export function buildInterior(kind: 'post' | 'bakery', wood: Texture, soft: Text
     add(brass, x, y + w * 0.35, z, w * 0.076, w * 0.71, w * 0.89);
     for (const side of [-1, 1]) add(red, x + side * w * 0.105, y + w * 0.77, z, w * 0.25, w * 0.12, w * 0.16, ring, side * 0.42);
   }
+  const crust = paint('#b36121');
+  const baked = mx_noise_float(positionWorld.mul(45)).mul(0.11).add(mx_noise_float(positionWorld.mul(11)).mul(0.2));
+  crust.colorNode = mix(color('#75280c'), color('#fbd293'), baked.add(normalWorld.y.mul(0.39)).add(0.27).clamp(0, 1));
   function roll(x: number, y: number, z: number, w: number) {
-    add(kraft, x, y + w * 0.17, z, w, w * 0.41, w * 0.56, ball);
+    add(crust, x, y + w * 0.17, z, w, w * 0.41, w * 0.56, ball, 0, 0, (rand() - 0.5) * 0.32);
     for (let i = -1; i <= 1; i++) add(paper, x + i * w * 0.18, y + w * (0.36 - Math.abs(i) * 0.022), z,
       w * 0.052, w * 0.05, w * 0.27, ball, 0, 0, -0.45);
   }
@@ -189,18 +207,26 @@ export function buildInterior(kind: 'post' | 'bakery', wood: Texture, soft: Text
   }
   const movingFire = new Group();
   group.add(movingFire);
-  const flame = new MeshBasicNodeMaterial({ color: new Color('#ff7925').multiplyScalar(2) });
+  const fireTime = uniform(0);
+  const flame = new MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: DoubleSide });
+  // Rising turbulence shapes the hot core and the cool, tapering flame tips.
+  const q = uv();
+  const turbulence = mx_noise_float(vec2(q.x.mul(7), q.y.mul(3).sub(fireTime.mul(2.6))))
+    .add(mx_noise_float(vec2(q.x.mul(21), q.y.mul(8).sub(fireTime.mul(5.3)))).mul(0.42));
+  const heat = turbulence.mul(0.53).sub(q.y).sub(q.x.sub(0.5).abs().pow(2).mul(2)).add(0.56);
+  flame.colorNode = mix(color('#f33405'), color('#ffe497'), heat.smoothstep(0.04, 0.63)).mul(4.4);
+  flame.opacityNode = heat.smoothstep(-0.28, 0.15).mul(q.y.smoothstep(0.81, 1).oneMinus());
   const fire = lamp(0, 1.92, -2.1, 2, '#ff7626');
   if (bakery) {
-    add(oak, 0, 1.65, -3.51, 3.45, 3.3, 0.78);
+    add(wall, 0, 1.65, -3.51, 3.45, 3.3, 0.78);
     add(dark, 0, 1.81, -3.08, 2.49, 0.1, 2.32, cylinder, 0, Math.PI / 2);
     for (let i = 0; i <= 20; i++) {
       const a = i * Math.PI / 20;
-      add(i % 2 ? kraft : paper, Math.cos(a) * 1.29, 1.74 + Math.sin(a) * 1.29, -2.97,
+      add(i % 2 ? dark : oak, Math.cos(a) * 1.29, 1.74 + Math.sin(a) * 1.29, -2.97,
         0.29, 0.19, 0.35, cube, a);
     }
-    for (let j = 0; j < 11; j++) {
-      add(flame, (j - 5) * 0.16, 1.56, -2.93, 0.21, 0.44 + rand() * 0.91, 0.19, ball, 0.4 - rand() * 0.8);
+    for (let j = 0; j < 3; j++) {
+      add(flame, 0, 1.97 - j * 0.07, -2.96 + j * 0.09, 1.91 - j * 0.24, 1.13 - j * 0.14, 1, plane, 0, -0.08 * j, (j - 1) * 0.12);
     }
     for (let j = -2; j <= 2; j++) {
       add(walnut, j * 0.38, 1.52, -2.67, 0.17, 0.49, 0.17, cylinder, 1.31);
@@ -312,7 +338,12 @@ export function buildInterior(kind: 'post' | 'bakery', wood: Texture, soft: Text
     add(walnut, x, 0.32, 0, 0.53, 0.65, 0.53, cylinder);
     for (let j = 0; j < 6; j++) {
       const r = 0.93 - j * 0.132, y = 0.46 + j * 0.42;
-      add(j % 2 ? green : spruce, x, y + 0.38, 0, r * 2, 0.83, r * 2, shade);
+      add(spruce, x, y + 0.38, 0, r * 1.43, 0.83, r * 1.43, shade);
+      for (let i = 0; i < 27; i++) {
+        const a = i * Math.PI * 2 / 27 + j;
+        add(leaves, x + Math.sin(a) * r * 0.63, y + rand() * 0.45, Math.cos(a) * r * 0.63,
+          r * 0.63, r + 0.23, 1, plane, (rand() - 0.5) * 0.7, -0.88, a);
+      }
       for (let k = 0; k < 19; k++) {
         const a = k * Math.PI * 2 / 19 + j;
         const size = k % 2 ? 0.076 : 0.145;
@@ -333,9 +364,9 @@ export function buildInterior(kind: 'post' | 'bakery', wood: Texture, soft: Text
   return { group, update(time: number) {
     if (bakery) {
       const flicker = 0.13 * Math.sin(time * 8) + 0.084 * Math.sin(time * 13);
-      flame.color.g = 0.42 + flicker;
-      movingFire.scale.y = 1 + flicker;
-      movingFire.position.y = -1.34 * flicker;
+      fireTime.value = time;
+      movingFire.scale.y = 1 + flicker * 0.32;
+      movingFire.position.y = -1.34 * flicker * 0.32;
     }
     fire.intensity = bakery ? 3 + Math.sin(time * 8) * 0.44 + Math.sin(time * 17) * 0.27 : 0.6;
   } };

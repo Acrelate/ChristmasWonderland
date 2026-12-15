@@ -25,8 +25,8 @@ export default function SnowyChristmasEveScene() {
   const state = useRef({ runtime, reduced, economy });
   state.current = { runtime, reduced, economy };
 
-  const setup = useCallback((ctx: ViewportContext) => {
-    const handle = createSnowyChristmasScene(ctx, {
+  const setup = useCallback(async (ctx: ViewportContext) => {
+    const handle = await createSnowyChristmasScene(ctx, {
       onCinematicEnd: () => state.current.runtime.setCinematicEnded(true),
       onStop: setStop,
       onPanel: key => { setPanel(key); setMenu(null); },
