@@ -354,44 +354,46 @@ export function buildCabin(maps: Surfaces) {
 
 /* ————— Path lanterns ————— */
 
-export function buildLantern(shadows = true) {
+export function buildLantern(shadows: boolean, iron: boolean) {
   const group = new Group();
-  const metal = new MeshStandardNodeMaterial({ color: new Color('#3a3230'), metalness: 0.6, roughness: 0.5 });
-  const post = new Mesh(new CylinderGeometry(0.05, 0.08, 1.5, 8), metal);
-  post.position.y = 0.75;
-  post.castShadow = true;
-  group.add(post);
-  const housing = new MeshBasicNodeMaterial();
-  const hot = uv().sub(0.5).length().smoothstep(0.09, 0.69).oneMinus();
-  housing.colorNode = mix(color('#fd8f22'), color('#ffe9ab').mul(3.4), hot);
-  const glass = new Mesh(new BoxGeometry(0.3, 0.36, 0.3), housing);
-  glass.position.y = 1.6;
-  group.add(glass);
-  const trim = [
-    new BoxGeometry(0.39, 0.052, 0.39).translate(0, 1.4, 0),
-    new BoxGeometry(0.41, 0.042, 0.41).translate(0, 1.79, 0),
-    new CylinderGeometry(0.095, 0.16, 0.36, 12).translate(0, 0.25, 0),
-    new CylinderGeometry(0.16, 0.062, 0.17, 12).translate(0, 1.29, 0),
-    new SphereGeometry(0.054, 10, 8).translate(0, 2.08, 0),
-  ];
-  for (const x of [-0.152, 0.152]) for (const z of [-0.152, 0.152])
-    trim.push(new BoxGeometry(0.032, 0.39, 0.032).translate(x, 1.6, z));
-  group.add(new Mesh(mergeGeometries(trim), metal));
-  const roof = new Mesh(new ConeGeometry(0.32, 0.26, 4), metal);
-  roof.position.y = 1.92;
-  roof.rotation.y = Math.PI / 4;
-  group.add(roof);
-  const snowCap = new Mesh(new ConeGeometry(0.33, 0.1, 4), new MeshStandardNodeMaterial({ color: new Color('#e6eef8'), roughness: 0.9 }));
-  snowCap.position.y = 2.02;
-  snowCap.rotation.y = Math.PI / 4;
-  group.add(snowCap);
-  const base = new Mesh(new BoxGeometry(0.3, 0.1, 0.3), metal);
-  base.position.y = 0.05;
-  group.add(base);
-  // A real street lamp: 45 cd. The shadow is rendered once, since the scene
+  if (!iron) {
+    const metal = new MeshStandardNodeMaterial({ color: new Color('#3a3230'), metalness: 0.6, roughness: 0.5 });
+    const post = new Mesh(new CylinderGeometry(0.05, 0.08, 1.5, 8), metal);
+    post.position.y = 0.75;
+    post.castShadow = true;
+    group.add(post);
+    const housing = new MeshBasicNodeMaterial();
+    const hot = uv().sub(0.5).length().smoothstep(0.09, 0.69).oneMinus();
+    housing.colorNode = mix(color('#fd8f22'), color('#ffe9ab').mul(3.4), hot);
+    const glass = new Mesh(new BoxGeometry(0.3, 0.36, 0.3), housing);
+    glass.position.y = 1.6;
+    group.add(glass);
+    const trim = [
+      new BoxGeometry(0.39, 0.052, 0.39).translate(0, 1.4, 0),
+      new BoxGeometry(0.41, 0.042, 0.41).translate(0, 1.79, 0),
+      new CylinderGeometry(0.095, 0.16, 0.36, 12).translate(0, 0.25, 0),
+      new CylinderGeometry(0.16, 0.062, 0.17, 12).translate(0, 1.29, 0),
+      new SphereGeometry(0.054, 10, 8).translate(0, 2.08, 0),
+    ];
+    for (const x of [-0.152, 0.152]) for (const z of [-0.152, 0.152])
+      trim.push(new BoxGeometry(0.032, 0.39, 0.032).translate(x, 1.6, z));
+    group.add(new Mesh(mergeGeometries(trim), metal));
+    const roof = new Mesh(new ConeGeometry(0.32, 0.26, 4), metal);
+    roof.position.y = 1.92;
+    roof.rotation.y = Math.PI / 4;
+    group.add(roof);
+    const snowCap = new Mesh(new ConeGeometry(0.33, 0.1, 4), new MeshStandardNodeMaterial({ color: new Color('#e6eef8'), roughness: 0.9 }));
+    snowCap.position.y = 2.02;
+    snowCap.rotation.y = Math.PI / 4;
+    group.add(snowCap);
+    const base = new Mesh(new BoxGeometry(0.3, 0.1, 0.3), metal);
+    base.position.y = 0.05;
+    group.add(base);
+  }
+  // A real street lamp: 30 cd. The shadow is rendered once, since the scene
   // around a lantern is fixed. WebGL2 keeps its texture budget for surfaces.
-  const light = new PointLight('#ffc98a', 45, 15, 2);
-  light.position.y = 1.6;
+  const light = new PointLight('#ffb66c', 30, 13, 2);
+  light.position.y = iron ? 3.26 * 0.83 : 1.6;
   light.castShadow = shadows;
   light.shadow.mapSize.set(512, 512);
   light.shadow.camera.near = 0.25;
@@ -401,7 +403,7 @@ export function buildLantern(shadows = true) {
   light.shadow.autoUpdate = false;
   light.shadow.needsUpdate = true;
   group.add(light);
-  return group;
+  return { group, light };
 }
 
 /* ————— Gifts under the tree ————— */

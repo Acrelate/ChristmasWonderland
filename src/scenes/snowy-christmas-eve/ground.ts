@@ -40,10 +40,10 @@ function groundMaterial(maps: Surfaces, light: LightVolume, mirror: ReturnType<t
   const rockN = maps.stone.normal ? texture(maps.stone.normal, stoneUV).rgb : flat;
   const snowN = maps.snow.normal ? texture(maps.snow.normal, snowUV).rgb : flat;
   // Stone peaks emerge first as foot traffic wears away the snow.
-  const traffic = path.mul(0.91).add(edge.mul(0.66)).add(relief.mul(0.68)).add(snow.r.mul(-0.25));
-  const clear = traffic.smoothstep(0.68, 1.08).mul(path).mul(p.y.smoothstep(-35, -30));
+  const traffic = path.mul(0.805).add(edge.mul(0.83)).add(relief.mul(0.68)).add(snow.r.mul(-0.25));
+  const clear = traffic.smoothstep(0.70, 1.11).mul(path).mul(p.y.smoothstep(-35, -30));
   const melt = drift.add(grain.mul(0.35)).smoothstep(-0.48, 0.48);
-  const wet = clear.mul(melt.mul(0.6).add(0.29));
+  const wet = clear.mul(melt.mul(0.71).add(0.19));
   const bootRow = p.y.mul(1.55);
   const footX = p.x.sub(bootRow.floor().mod(2).add(2).mod(2).sub(0.5).mul(0.21)).add(p.y.mul(0.47).sin().mul(0.49));
   const boot = vec2(footX.mul(12), bootRow.fract().sub(0.5).mul(4.6)).length().smoothstep(0.58, 1).oneMinus();
@@ -60,11 +60,16 @@ function groundMaterial(maps: Surfaces, light: LightVolume, mirror: ReturnType<t
   const cracks = mx_noise_float(p.mul(1.56)).abs().oneMinus().clamp(0, 1).pow(100).mul(0.21);
   const frozen = mix(color('#0f2d45'), color('#527d94'), drift.mul(0.47).add(0.5)).add(cracks);
   material.colorNode = mix(ground, frozen, ice);
-  material.roughnessNode = mix(mix(float(0.87), relief.mul(-0.21).add(0.55), wet), float(0.21), ice);
-  const n = mix(snowN, rockN, clear);
+  material.roughnessNode = mix(mix(mix(float(0.59), float(0.38), print), relief.mul(-0.21).add(0.55), wet), float(0.21), ice);
+  // Resolve tiny, stationary facets nearby and fade before subpixel aliasing.
+  const near = cameraPosition.sub(positionWorld).length().smoothstep(2, 9).oneMinus();
+  const facet = mx_noise_float(p.mul(41)).smoothstep(0.39, 0.72).mul(near);
+  const crystals = snowN.add(vec3(facet.mul(0.27), facet.mul(-0.22), 0));
+  const n = mix(crystals, rockN, clear);
   material.normalNode = normalMap(n, vec2(ice.mul(-0.74).add(0.92)));
   material.aoNode = occlusion;
-  // Lamp and window light on the ground comes from the baked light volume.
+  const glint = facet.pow(3).mul(clear.oneMinus()).mul(ice.oneMinus()).mul(0.14);
+  material.emissiveNode = color('#c7dfff').mul(glint);
   if (mirror) {
     const grazing = cameraPosition.sub(positionWorld).normalize().y.abs().oneMinus().clamp(0, 1);
     const fresnel = grazing.pow(3.5).mul(0.49).add(0.039);

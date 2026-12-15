@@ -1,3 +1,5 @@
+import type { VillageProps } from './props';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import type { Footprint } from './navigation';
 import type { LightVolume } from './lightvolume';
 import { color, normalMap, normalWorld, positionWorld, texture, vec2 } from 'three/tsl';
@@ -21,9 +23,10 @@ export const trailLights = Array.from({ length: 6 }, (_, i) =>
 
 // `light` receives the fixed emitters and the buildings that block them, for
 // the baked light volume.
-export function buildVillage(maps: Surfaces, terrain: (x: number, z: number) => number, volume: LightVolume) {
+export function buildVillage(maps: Surfaces, terrain: (x: number, z: number) => number, volume: LightVolume, props: VillageProps) {
   const result = new Group();
   const cube = new BoxGeometry();
+  const moulding = new RoundedBoxGeometry(1, 1, 1, 1, 0.066);
   const { wood } = maps;
   const lamps: Vector3[] = [];
   // Linear-light tints for the baked emitters.
@@ -125,7 +128,10 @@ export function buildVillage(maps: Surfaces, terrain: (x: number, z: number) => 
   // the volume only receives their ground bounce.
   let quiet = false;
   function bounceOnly(x: number, y: number, z: number, intensity: number, tint: Color) {
-    volume.emit({ x, y, z, r: tint.r, g: tint.g, b: tint.b, intensity, range: 0.1, bounce: 1 });
+    volume.emit({ x, y, z, r: tint.r, g: tint.g, b: tint.b, intensity, range: 0, bounce: 1 });
+  }
+  function place(parts: NonNullable<VillageProps['bench']>, x: number, y: number, z: number, w = 1, h = w, d = w) {
+    for (const { material, geometry } of parts) add(material, x, y, z, w, h, d, 0, geometry);
   }
   function lights(width: number, y: number, z: number, sag: number) {
     const n = Math.ceil(width / 0.22);
@@ -153,13 +159,20 @@ export function buildVillage(maps: Surfaces, terrain: (x: number, z: number) => 
     }
   }
   function windowBox(x: number, y: number, z: number, size: number) {
-    add(frame, x, y, z, size + 0.16, size + 0.16, 0.15);
+    add(frame, x, y, z, size + 0.16, size + 0.16, 0.09);
     const lightLevel = random();
     const glazing = destination === 'post' ? postWindow : y < 2.7 || lightLevel < 0.61 ? pane : lightLevel < 0.9 ? softPane : coolPane;
-    add(glazing, x, y, z + 0.09, size, size, 0.045);
-    add(snow, x, y - size / 2, z + 0.15, size + 0.27, 0.1, 0.29, 0, roofSnow);
-    add(frame, x, y + size * 0.51, z + 0.11, size + 0.21, 0.09, 0.21);
-    for (const side of [-1, 1]) add(frame, x + side * size * 0.49, y, z + 0.1, 0.05, size, 0.14);
+    add(glazing, x, y, z + 0.062, size, size, 0.045);
+    const half = size / 2;
+    for (const side of [-1, 1]) {
+      add(frame, x + side * (half + 0.039), y, z + 0.134, 0.088, size + 0.11, 0.24, 0, moulding);
+      add(cream, x + side * (half - 0.025), y, z + 0.114, 0.039, size, 0.064);
+    }
+    add(frame, x, y + half + 0.04, z + 0.15, size + 0.24, 0.111, 0.28, 0, moulding);
+    add(timber, x, y - half - 0.065, z + 0.177, size + 0.3, 0.115, 0.365, 0, moulding);
+    add(snow, x, y - half + 0.018, z + 0.231, size + 0.29, 0.065, 0.31, 0, roofSnow);
+    add(frame, x, y, z + 0.124, 0.035, size, 0.07);
+    add(frame, x, y, z + 0.124, size, 0.035, 0.07);
   }
   function house(x: number, z: number, yaw: number, eave: number, mat: Material, side: number) {
     site(x, z, yaw);
@@ -206,7 +219,6 @@ export function buildVillage(maps: Surfaces, terrain: (x: number, z: number) => 
     for (const side of [-1, 1]) {
       for (let y = 3.75; y < h - 0.45; y += 2.4) {
         windowBox(side * 0.98, y, 1.64, 1.05);
-        add(frame, side * 0.98, y, 1.78, 0.06, 1.1, 0.06);
       }
     }
     // Carved verge boards, half timbering and projecting upper balconies.
@@ -416,7 +428,17 @@ export function buildVillage(maps: Surfaces, terrain: (x: number, z: number) => 
     // Only the counter blocks light; the canopy is open underneath.
     occludes(2.5, 1.5, 1.0);
     add(timber, 0, 0.42, 0, 2.35, 0.96, 1.34);
-    add(frame, 0, 0.91, 0, 2.54, 0.13, 1.52);
+    for (let i = -5; i <= 5; i++) {
+      add(timber, i * 0.21, 0.34, 0.673, 0.204, 0.6, 0.058, 0, moulding);
+      for (const y of [0.13, 0.54]) add(copper, i * 0.21, y, 0.704, 0.022, 0.022, 0.009, 0, sphere);
+    }
+    add(frame, 0, 0.09, 0.681, 2.4, 0.094, 0.136, 0, moulding);
+    add(snow, 0, 0.149, 0.73, 2.4, 0.043, 0.1, 0, roofSnow);
+    add(frame, 0, 0.91, 0, 2.54, 0.13, 1.52, 0, moulding);
+    for (const x of [-1.1, 1.1]) {
+      add(frame, x, 1.88, 0.364, 0.072, 0.096, 1.32, 0, moulding, -0.39);
+      add(gold, x, 1.94, 0.602, 0.16, 0.053, 0.16, 0, moulding);
+    }
     for (const sign of [-1, 1]) {
       add(frame, sign * 1.08, 1.5, 0.54, 0.11, 1.66, 0.11);
       add(frame, sign * 1.08, 1.5, -0.54, 0.11, 1.66, 0.11);
@@ -475,15 +497,20 @@ export function buildVillage(maps: Surfaces, terrain: (x: number, z: number) => 
       const k = (i + (side > 0 ? 3 : 0)) % goods.length;
       const trim = [red, spruce, slate, brick][(i + side + 1) % 4];
       stall(-21 + side * 3.94, -10.5 + i * 3.5, -side * Math.PI / 2, trim, goods[k]);
+      if (props.barrel && i % 2 === 0) {
+        place(props.barrel, 1.68, 0, 0.54, 0.94);
+        solid(0.7, 0.7, 1.62, 0.54, 1.68);
+      }
       add(boards[k], 0, 2.5, 1.03, 1.68, 0.42, 0.09);
       for (let j = -5; j <= 5; j++) {
         add(j % 2 ? cream : trim, j * 0.245, 2.09, 0.99, 0.245, 0.24, 0.1);
         add(j % 2 ? cream : trim, j * 0.245, 1.98, 0.99, 0.24, 0.21, 0.11, 0, sphere);
       }
       for (const x of [-0.86, 0.86]) {
-        add(timber, x, 0.24, 1.02, 0.56, 0.48, 0.56);
+        if (props.crate && (x > 0 || i % 2)) place(props.crate, x, 0.008, 1.06, 0.91, 1.36, 1.38);
+        else add(timber, x, 0.24, 1.06, 0.56, 0.48, 0.56, 0, moulding);
         for (let j = 0; j < 4; j++) {
-          add(goods[k], x + (j % 2 - 0.5) * 0.23, 0.56, 0.91 + Math.floor(j / 2) * 0.23,
+          add(goods[k], x + (j % 2 - 0.5) * 0.23, k === 0 ? 0.77 : 0.58, 0.94 + Math.floor(j / 2) * 0.23,
             0.21, k ? 0.22 : 0.6, 0.21, 0, k === 0 ? spire : k === 4 ? cube : sphere);
         }
       }
@@ -527,19 +554,33 @@ export function buildVillage(maps: Surfaces, terrain: (x: number, z: number) => 
     const a = (i + 0.5) * Math.PI / 6;
     if (i === 7) continue; // Keep the cabin porch clear.
     site(Math.sin(a) * 14.9, Math.cos(a) * 14.9, a + Math.PI);
-    for (const side of [-1, 1]) add(slate, side * 0.83, 0.2, 0, 0.079, 0.49, 0.42);
-    for (let slat = 0; slat < 4; slat++) {
-      add(timber, 0, 0.49, slat * 0.14 - 0.22, 2.08, 0.095, 0.127);
-      add(timber, 0, 0.65 + 0.106 * slat, -0.24 - slat * 0.024, 2.08, 0.091, 0.069, 0, cube, -0.2);
+    solid(2.05, 0.6, 1.68);
+    if (props.bench) {
+      place(props.bench, 0, 0, 0, 1.67, 1.1, 1.24);
+      add(snow, 0, 0.978, -0.288, 1.96, 0.052, 0.086, 0, roofSnow);
+    } else {
+      for (const side of [-1, 1]) add(slate, side * 0.83, 0.2, 0, 0.079, 0.49, 0.42);
+      for (let slat = 0; slat < 4; slat++) {
+        add(timber, 0, 0.49, slat * 0.14 - 0.22, 2.08, 0.095, 0.127);
+        add(timber, 0, 0.65 + 0.106 * slat, -0.24 - slat * 0.024, 2.08, 0.091, 0.069, 0, cube, -0.2);
+      }
+      for (const x of [-0.83, 0.83]) {
+        add(slate, x, 0.65, -0.31, 0.055, 0.85, 0.073, 0, cube, -0.2);
+        add(slate, x, 0.43, 0, 0.071, 0.083, 0.61);
+      }
+      add(snow, 0, 1.04, -0.31, 2.11, 0.084, 0.145, 0, roofSnow);
     }
-    for (const x of [-0.83, 0.83]) {
-      add(slate, x, 0.65, -0.31, 0.055, 0.85, 0.073, 0, cube, -0.2);
-      add(slate, x, 0.43, 0, 0.071, 0.083, 0.61);
-    }
-    add(snow, 0, 1.04, -0.31, 2.11, 0.084, 0.145, 0, roofSnow);
     // Leave the central approach open between the two benches.
     if (i === 0 || i === 11) continue;
     solid(0.28, 0.28, 4, 0, 1.63);
+    const head = new Vector3(1.63, 3.43, 0).applyMatrix4(origin.matrix);
+    hero.push(head);
+    bounceOnly(head.x, head.y, head.z, 42, warm);
+    if (props.lamp) {
+      place(props.lamp, 1.63, 0, 0, 1.05);
+      lamps.push(head);
+      continue;
+    }
     add(slate, 1.63, 1.65, 0, 0.115, 3.3, 0.115, 0, mug);
     for (const h of [0.13, 0.67, 2.87, 3.12, 3.73]) {
       const r = h < 0.5 ? 0.45 : h === 2.87 ? 0.2 : 0.5;
@@ -553,12 +594,14 @@ export function buildVillage(maps: Surfaces, terrain: (x: number, z: number) => 
     quiet = true;
     add(light, 1.63, 3.43, 0, 0.34, 0.56, 0.34);
     quiet = false;
-    // The plaza lamps are real PointLights; the volume keeps only their bounce.
-    const head = new Vector3(1.63, 3.43, 0).applyMatrix4(origin.matrix);
-    hero.push(head);
-    bounceOnly(head.x, head.y, head.z, 70, warm);
     add(slate, 1.63, 3.88, 0, 0.71, 0.36, 0.71, 0, spire);
     add(snow, 1.63, 3.96, 0, 0.58, 0.31, 0.58, 0, spire);
+  }
+  if (props.lamp) {
+    for (const side of [-1, 1]) {
+      site(side * 4, 16, 0);
+      place(props.lamp, 0, 0, 0, 0.83);
+    }
   }
   destination = 'lake';
   site(17.7, 3, 0);
@@ -731,7 +774,9 @@ export function buildVillage(maps: Surfaces, terrain: (x: number, z: number) => 
       const mesh = new InstancedMesh(geometry, material, matrices.length);
       matrices.forEach((matrix, index) => mesh.setMatrixAt(index, matrix));
       mesh.userData.destinations = matrices.map(matrix => destinations.get(matrix));
-      mesh.castShadow = mesh.receiveShadow = material instanceof MeshStandardNodeMaterial;
+      mesh.receiveShadow = material instanceof MeshStandardNodeMaterial;
+      // A bulb inside an opaque shadow caster would occlude its own light.
+      mesh.castShadow = mesh.receiveShadow && !props.lamp?.some(p => p.geometry === geometry);
       result.add(mesh);
     }
   }

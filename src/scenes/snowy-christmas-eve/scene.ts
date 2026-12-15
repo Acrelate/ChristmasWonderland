@@ -1,3 +1,4 @@
+import { loadProps } from './props';
 import { buildInterior } from './interiors';
 import { buildCrowd } from './crowd';
 import {
@@ -17,8 +18,12 @@ import {
   SpriteNodeMaterial,
   Vector3,
   type MeshStandardNodeMaterial,
+  type Node,
 } from 'three/webgpu';
-import { pass, screenUV } from 'three/tsl';
+import {
+  getViewPosition, interleavedGradientNoise, pass, screenCoordinate, screenSize, screenUV,
+  texture3D, uniform, vec2, vec3, vec4,
+} from 'three/tsl';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import { buildTerrain } from './ground';
 import { createLightVolume } from './lightvolume';
@@ -68,12 +73,12 @@ const arrivalTarget = new Vector3(...views.plaza[3]);
 
 export async function createSnowyChristmasScene(ctx: ViewportContext, hooks: Hooks): Promise<SnowyEveHandle> {
   const { renderer, bag } = ctx;
-  const maps = await loadSurfaces(bag);
+  const [maps, props] = await Promise.all([loadSurfaces(bag), loadProps()]);
   const scene = new Scene();
   scene.environment = maps.environment;
   scene.environmentIntensity = 0.07;
   scene.background = new Color('#050a13');
-  scene.fog = new FogExp2('#112343', 0.012);
+  scene.fog = new FogExp2('#112343', 0.014);
 
   const camera = new PerspectiveCamera(34, ctx.width / ctx.height, 0.2, 400);
   camera.position.copy(start);
@@ -87,8 +92,7 @@ export async function createSnowyChristmasScene(ctx: ViewportContext, hooks: Hoo
   bag.onDispose(light.dispose);
 
   /* ————— Lighting: cool moonlight, warm practicals ————— */
-  // A full moon is roughly 0.25 lux; the lamps below are 45-70 cd, as in a real
-  // street, so warm pools dominate and the shadows fall back to blue.
+  // Keep the cool fill low enough to preserve warm pools of light on the snow.
   const moon = new DirectionalLight('#a8ccff', 0.26);
   moon.position.copy(moonDirection).multiplyScalar(110);
   moon.castShadow = true;
@@ -121,7 +125,7 @@ export async function createSnowyChristmasScene(ctx: ViewportContext, hooks: Hoo
   const treeScale = 1.55;
   tree.group.scale.setScalar(treeScale);
   scene.add(tree.group);
-  const hearth = new PointLight('#ff9c43', 9, 9, 2);
+  const hearth = new PointLight('#ff9c43', 15, 9, 2);
   hearth.position.set(0, 3.4, 5.1);
   scene.add(hearth);
   // Integrate clusters of bulbs instead of adding hundreds of runtime lights.
@@ -131,7 +135,7 @@ export async function createSnowyChristmasScene(ctx: ViewportContext, hooks: Hoo
   }
 
   const softDot = makeSoftCircleTexture();
-  const village = buildVillage(maps, heightAt, light);
+  const village = buildVillage(maps, heightAt, light, props);
   const crowd = buildCrowd(softDot);
   scene.add(village.group, crowd.group);
   const shop = buildShop(maps);
@@ -148,21 +152,20 @@ export async function createSnowyChristmasScene(ctx: ViewportContext, hooks: Hoo
   for (const [x, z] of [
     [-4, 16], [4, 16], [-9, 9], [9, 9], [6, -14],
   ]) {
-    village.sites.push({ x, z, cos: 1, sin: 0, halfWidth: 0.53, halfDepth: 0.53, height: 2.4 });
-    const lantern = buildLantern(ctx.isWebGPU && z === 16);
-    lantern.traverse(obj => {
-      if (obj instanceof PointLight) bag.onDispose(() => obj.shadow.dispose());
-    });
-    village.lamps.push(new Vector3(x, 1.6, z));
-    lantern.position.set(x, heightAt(x, z), z);
-    scene.add(lantern);
-    // The lantern itself is a real light; only its snow bounce is baked.
-    light.emit({ x, y: heightAt(x, z) + 1.6, z, r: 1, g: 0.62, b: 0.32, intensity: 45, range: 0, bounce: 1 });
+    village.sites.push({ x, z, cos: 1, sin: 0, halfWidth: 0.53, halfDepth: 0.53, height: z === 16 && props.lamp ? 3.56 : 2.4 });
+    const lantern = buildLantern(ctx.isWebGPU && z === 16, !!props.lamp && z === 16);
+    bag.onDispose(() => lantern.light.shadow.dispose());
+    lantern.group.position.set(x, heightAt(x, z), z);
+    scene.add(lantern.group);
+    const at = lantern.light.getWorldPosition(new Vector3());
+    village.lamps.push(at);
+    const { r, g, b } = lantern.light.color;
+    light.emit({ x, y: at.y, z, r, g, b, intensity: lantern.light.intensity, range: 0, bounce: 1 });
   }
   // The plaza lamp heads become real lights, so their glass and posts shade
   // the ground under them properly. Light mode keeps only the tree lanterns.
   const plaza = village.hero.map(at => {
-    const lamp = new PointLight('#ffc98a', 70, 17, 2);
+    const lamp = new PointLight('#ffb877', 42, 13, 2);
     lamp.position.copy(at);
     scene.add(lamp);
     return lamp;
@@ -245,9 +248,11 @@ export async function createSnowyChristmasScene(ctx: ViewportContext, hooks: Hoo
   scene.add(outside);
   // Every lit outdoor material reads the baked probes. Interiors keep their own lights.
   const started = performance.now();
-  if (new URLSearchParams(location.search).has('nopoints')) {
+  const disablePoints = new URLSearchParams(location.search).has('nopoints');
+  if (disablePoints) {
     outside.traverse(obj => { if (obj instanceof PointLight) obj.visible = false; });
   }
+  light.strength.value = 0.74;
   light.bake();
   outside.traverse(object => {
     const { material } = object as Mesh;
@@ -313,12 +318,47 @@ export async function createSnowyChristmasScene(ctx: ViewportContext, hooks: Hoo
     ambient.radius.value = 0.67;
     ambient.thickness.value = 0.74;
     const visibility = ambient.getTextureNode().r.mul(0.72).add(0.28);
-    const glow = bloom(sceneColor, 0.27, 0.2, 1.26);
+    const glow = bloom(sceneColor, 0.18, 0.17, 1.35);
     const falloff = screenUV.sub(0.5).length().smoothstep(0.18, 0.78).mul(-0.32).add(1);
-    const radiance = sceneColor.rgb.mul(visibility).add(glow.rgb);
+    // Reconstruct a ray up to the first opaque surface. Use the main camera's
+    // uniforms, since the post pass itself renders with a screen-space camera.
+    const depth = scenePass.getTextureNode('depth').r;
+    const view = getViewPosition(screenUV, depth, uniform(camera.projectionMatrixInverse));
+    const ray = uniform(camera.matrixWorld).mul(vec4(view, 0)).xyz;
+    const eye = uniform(camera.position);
+    const outdoors = uniform(1);
+    const noise = interleavedGradientNoise(screenCoordinate);
+    const steps = 12;
+    const step = ray.normalize().mul(ray.length().min(44).div(steps));
+    const distance = step.length();
+    let mist: Node<'vec3'> = vec3(0);
+    for (let i = 0; i < steps; i++) {
+      const at = eye.add(step.mul(noise.add(i)));
+      const coords = at.sub(vec3(light.origin)).div(vec3(light.extent));
+      const energy = texture3D(light.light, coords).rgb.min(3);
+      const density = at.y.max(0).mul(-0.27).exp();
+      mist = mist.add(energy.mul(0.0021).add(vec3(0.00016, 0.00032, 0.00062)).mul(density));
+    }
+    // Thin lens approximation in reciprocal metres. Limit the blur radius so
+    // the near lamp silhouettes soften while the plaza remains legible.
+    const focus = uniform(0.05), aperture = uniform(0);
+    const radius = view.z.negate().max(0.2).reciprocal().sub(focus).abs().mul(aperture).min(3.6);
+    const stride = radius.div(screenSize);
+    let lens = sceneColor.rgb.mul(2);
+    for (let i = 0; i < 10; i++) {
+      const r = Math.sqrt((i + 0.5) / 10), a = i * 2.39996;
+      const tap = vec2(r * Math.cos(a), r * Math.sin(a));
+      lens = lens.add(sceneColor.sample(screenUV.add(tap.mul(stride))).rgb);
+    }
+    const radiance = lens.div(12).mul(visibility).add(glow.rgb).add(mist.mul(distance).mul(outdoors));
     post.outputNode = radiance.sub(0.003).max(0).mul(falloff);
     return {
-      render: () => post.render(),
+      render() {
+        outdoors.value = active ? 0 : 1;
+        focus.value = roaming ? 1 / 7 : 1 / Math.max(2, camera.position.distanceTo(controls.target));
+        aperture.value = hooks.reduced() ? 0 : roaming || active ? 3.2 : 18;
+        post.render();
+      },
       dispose() {
         post.dispose();
         glow.dispose();
@@ -358,7 +398,7 @@ export async function createSnowyChristmasScene(ctx: ViewportContext, hooks: Hoo
         economy = hooks.economy();
         terrain.setEconomy(economy);
         forest.setEconomy(economy);
-        for (const lamp of plaza) lamp.visible = !economy;
+        for (const lamp of plaza) lamp.visible = !economy && !disablePoints;
         renderer.setPixelRatio(Math.min(window.devicePixelRatio, economy ? 1 : 1.75));
       }
       snowfall.geometry.instanceCount = hooks.reduced() ? 1200 : economy ? 3500 : 9000;
