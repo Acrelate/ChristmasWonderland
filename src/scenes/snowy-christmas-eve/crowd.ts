@@ -1,19 +1,22 @@
+import { shopBounce } from './surfaces';
 import {
-  BoxGeometry, Color, MeshBasicNodeMaterial, PlaneGeometry, type Texture, CylinderGeometry, DynamicDrawUsage, Group, InstancedMesh, MeshStandardNodeMaterial,
+  BoxGeometry, Color, LatheGeometry, Vector2, MeshBasicNodeMaterial, PlaneGeometry, type Texture, CylinderGeometry, DynamicDrawUsage, Group, InstancedMesh, MeshStandardNodeMaterial,
   Object3D, SphereGeometry, type BufferGeometry,
 } from 'three/webgpu';
 
 // One batch per silhouette. Joint transforms are evaluated in each pedestrian's local frame.
-export function buildCrowd(soft: Texture) {
+export function buildCrowd(soft: Texture, field: Texture) {
   const group = new Group();
   const wool = new MeshStandardNodeMaterial({ roughness: 0.93 });
+  wool.emissiveNode = shopBounce(field);
   const root = new Object3D(), bone = new Object3D();
   const tint = new Color();
   const batches: { mesh: InstancedMesh; cursor: number }[] = [];
   function batch(geometry: BufferGeometry, material: MeshStandardNodeMaterial | MeshBasicNodeMaterial = wool) {
-    const mesh = new InstancedMesh(geometry, material, 1024);
+    const mesh = new InstancedMesh(geometry, material, geometry instanceof SphereGeometry ? 640 : 256);
     mesh.instanceMatrix.setUsage(DynamicDrawUsage);
     mesh.frustumCulled = false;
+    mesh.receiveShadow = material === wool;
     mesh.raycast = () => {};
     group.add(mesh);
     const entry = { mesh, cursor: 0 };
@@ -24,6 +27,13 @@ export function buildCrowd(soft: Texture) {
     new MeshBasicNodeMaterial({ map: soft, transparent: true, opacity: 0.79, depthWrite: false }));
   const round = batch(new SphereGeometry(0.5, 9, 6));
   const box = batch(new BoxGeometry());
+  // Elliptical profiles, rounded shoulders, a cinched waist and quilt seams.
+  const parka = batch(new LatheGeometry([
+    [0, 0], [0.47, 0], [0.5, 0.028], [0.48, 0.14], [0.46, 0.15], [0.48, 0.17],
+    [0.44, 0.3], [0.42, 0.31], [0.436, 0.33], [0.4, 0.46], [0.39, 0.5],
+    [0.435, 0.58], [0.42, 0.6], [0.45, 0.62], [0.48, 0.76], [0.47, 0.78],
+    [0.49, 0.8], [0.48, 0.89], [0.4, 0.955], [0.25, 1], [0, 1],
+  ].map(([x, y]) => new Vector2(x, y)), 14));
   const flare = batch(new CylinderGeometry(0.39, 0.53, 1, 12));
   let init = true;
   function part(batch: typeof round, color: string, x: number, y: number, z: number,
@@ -37,21 +47,21 @@ export function buildCrowd(soft: Texture) {
     batch.mesh.setMatrixAt(batch.cursor++, bone.matrix);
   }
 
-  const coats = ['#a32934', '#216058', '#b57435', '#293e60', '#763449', '#446a77'];
-  const accessories = ['#ffc660', '#f7e2b9', '#b92b38', '#78ad9a'];
+  const coats = ['#711b28', '#203731', '#966336', '#202c40', '#58313c', '#455265', '#392f2a', '#b49c78'];
+  const accessories = ['#9a6147', '#dbc6ac', '#7e1e28', '#4a5961', '#232026'];
   const skins = ['#ffbf8d', '#b46a48', '#e99e70', '#fdd2a2'];
-  const boots = '#361f20', dark = '#202238';
+  const boots = '#211c1a', dark = '#171c26';
   function person(n: number, x: number, z: number, yaw: number, t: number, speed = 0) {
-    const coat = coats[n % 6], scarf = accessories[n % 4], skin = skins[(n * 7) % 4];
+    const coat = coats[n % coats.length], scarf = accessories[n % accessories.length], skin = skins[(n * 7) % 4];
     const size = n % 9 === 2 ? 0.78 : 0.94 + (n % 5) * 0.027;
     root.position.set(x, 0, z);
     root.rotation.y = yaw;
     root.scale.setScalar(size);
     root.updateMatrix();
-    part(shadow, '#140b17', 0, 0.026, 0, 1.1, 1, 1.28);
+    part(shadow, '#140b17', 0, 0.026, 0, 0.92, 1, 1.04);
     const phase = t * speed / (1.14 * size) + n * 0.317;
     const bob = speed ? -0.021 * Math.cos(phase * Math.PI * 4) : 0.009 * Math.sin(t * 2 + n);
-    const hip = (speed ? 0.824 : 0.872) + bob;
+    const hip = (speed ? 0.845 : 0.882) + bob;
     const turn = Math.sin(t * 0.97 + n) * (speed ? 0.12 : 0.43);
     const hair = n % 2 ? '#673726' : '#301d21';
     for (const side of [-1, 1]) {
@@ -65,52 +75,68 @@ export function buildCrowd(soft: Texture) {
       const ky = (hip + ankleY) / 2 + bend * ankleZ / length;
       const kz = ankleZ / 2 + bend * dy / length;
       const leg = side * 0.105;
-      part(round, dark, leg, (hip + ky) / 2, kz / 2, 0.182, 0.49, 0.18, -Math.atan2(kz, hip - ky));
-      part(round, dark, leg, (ky + ankleY) / 2, (kz + ankleZ) / 2, 0.15, 0.49, 0.15, Math.atan2(kz - ankleZ, ky - ankleY));
-      part(round, boots, leg, ankleY - 0.037, ankleZ + 0.052, 0.175, 0.166, 0.3);
-      part(flare, boots, leg, ankleY + 0.045, ankleZ, 0.174, 0.18, 0.18);
-      const arm = speed ? ankleZ * 1.35 : -0.23 - 0.13 * Math.sin(n + side * t * 1.7);
-      const handZ = 0.085 - Math.sin(arm) * 0.5;
-      const handY = hip + 0.43 - Math.cos(arm) * 0.5;
-      part(round, coat, side * 0.247, hip + 0.19, handZ / 2, 0.176, 0.67, 0.198, arm - 0.15, side * 0.12);
-      part(round, scarf, side * 0.276, handY, handZ, 0.145, 0.187, 0.155);
+      part(flare, dark, leg, (hip + ky) / 2, kz / 2, 0.158, 0.414, 0.172, -Math.atan2(kz, hip - ky));
+      part(flare, dark, leg, (ky + ankleY) / 2, (kz + ankleZ) / 2, 0.133, 0.39, 0.148, Math.atan2(kz - ankleZ, ky - ankleY));
+      part(round, boots, leg, ankleY - 0.037, ankleZ + 0.052, 0.134, 0.137, 0.284);
+      part(flare, boots, leg, ankleY + 0.045, ankleZ, 0.15, 0.21, 0.155);
+      const arm = speed ? ankleZ * 1.03 : -0.16 - 0.075 * Math.sin(n + side * t * 1.7);
+      const elbowZ = -Math.sin(arm + 0.15) * 0.31;
+      const elbowY = hip + 0.51 - Math.cos(arm + 0.15) * 0.31;
+      const handZ = elbowZ - Math.sin(arm - 0.32) * 0.29;
+      const handY = elbowY - Math.cos(arm - 0.32) * 0.29;
+      part(round, coat, side * 0.211, (hip + 0.51 + elbowY) / 2, elbowZ / 2, 0.144, 0.412, 0.168, arm + 0.15, side * 0.14);
+      part(flare, coat, side * 0.239, (elbowY + handY) / 2, (elbowZ + handZ) / 2, 0.128, 0.302, 0.145, arm - 0.32);
+      part(round, boots, side * 0.24, handY, handZ, 0.094, 0.162, 0.12, arm - 0.35);
       if (side === 1 && n % 3 === 0) {
-        part(box, '#b98454', 0.36, handY - 0.235, handZ, 0.19, 0.32, 0.34);
-        for (const offset of [-0.09, 0.09]) part(box, boots, 0.34, handY - 0.04, handZ + offset, 0.02, 0.18, 0.02);
+        part(box, '#b98454', 0.28, handY - 0.235, handZ, 0.19, 0.32, 0.34);
+        for (const offset of [-0.09, 0.09]) part(box, boots, 0.26, handY - 0.04, handZ + offset, 0.02, 0.18, 0.02);
       }
     }
-    part(flare, coat, 0, hip + 0.12, 0, 0.535, 0.66, 0.43);
-    part(round, coat, 0, hip + 0.398, 0, 0.486, 0.29, 0.364);
-    for (let i = 0; i < 4; i++) part(round, '#f1c782', 0, hip - 0.08 + i * 0.118, 0.222 - i * 0.009, 0.035, 0.035, 0.035);
-    part(round, scarf, 0, hip + 0.524, 0, 0.47, 0.176, 0.41);
-    part(box, scarf, 0.108, hip + 0.348, 0.195, 0.112, 0.34, 0.052, -0.08, 0.13);
+    const hem = n % 3 === 0 ? 0.31 : n % 3 === 1 ? 0.11 : 0.215;
+    part(parka, coat, 0, hip - hem, 0, 0.44, 0.605 + hem, 0.342, 0.037);
+    // Hood and muffler nest around the neck, leaving a small exposed face.
+    part(round, coat, 0, hip + 0.547, -0.125, 0.382, 0.215, 0.219, -0.4);
+    for (let i = 0; i < 5; i++) part(round, '#b88d54', 0.029, hip - 0.038 + i * 0.12, 0.162, 0.016, 0.016, 0.016);
+    part(round, scarf, 0, hip + 0.598, 0.043, 0.322, 0.149, 0.32, -0.26, 0.1);
+    if (n % 2) part(box, scarf, 0.081, hip + 0.423, 0.172, 0.086, 0.343, 0.032, -0.16, 0.13);
     root.rotation.y += turn;
     root.updateMatrix();
-    part(round, skin, 0, hip + 0.715, 0.02, 0.355, 0.407, 0.354);
-    part(round, hair, 0, hip + 0.75, -0.062, 0.394, 0.411, 0.326);
+    part(round, hair, 0, hip + 0.703, 0.001, 0.222, 0.255, 0.224);
+    part(round, skin, 0, hip + 0.695, 0.054, 0.182, 0.241, 0.184);
     for (const side of [-1, 1]) {
-      part(round, hair, side * 0.157, hip + 0.736, 0.051, 0.076, 0.182, 0.12);
-      part(round, dark, side * 0.068, hip + 0.724, 0.181, 0.03, 0.047, 0.025);
-      part(round, '#d67560', side * 0.099, hip + 0.676, 0.158, 0.055, 0.03, 0.019);
+      part(round, hair, side * 0.088, hip + 0.688, 0.045, 0.047, 0.14, 0.08);
+      part(round, dark, side * 0.037, hip + 0.716, 0.137, 0.026, 0.009, 0.009);
     }
-    part(round, skin, 0, hip + 0.677, 0.193, 0.053, 0.049, 0.056);
-    part(round, coat, 0, hip + 0.882, 0, 0.412, 0.306, 0.423);
-    part(flare, scarf, 0, hip + 0.835, 0, 0.427, 0.087, 0.447);
-    part(round, scarf, 0, hip + 1.051, 0, 0.132, 0.132, 0.132);
+    part(round, skin, 0, hip + 0.687, 0.146, 0.032, 0.045, 0.036);
+    if (n % 4 === 0) {
+      part(round, coat, 0, hip + 0.73, -0.022, 0.306, 0.34, 0.291);
+      part(round, scarf, 0, hip + 0.74, 0.037, 0.274, 0.297, 0.174);
+    } else {
+      part(round, n % 2 ? scarf : dark, 0, hip + 0.804, 0, 0.235, 0.202, 0.246);
+      part(flare, n % 2 ? scarf : dark, 0, hip + 0.771, 0.01, 0.25, 0.067, 0.267, 0.12);
+    }
   }
 
+  const walkers = [
+    [11, 6.9, -1.75, 0.8], [12, 7.61, -1.71, 0.882], [13, 9.3, 1.4, -0.98],
+    [14, 8.31, 2.96, -1.18], [15, 10.5, 2.8, 1.07], [16, 11.24, 2.84, 1.145],
+  ];
   function update(t: number) {
     for (const batch of batches) batch.cursor = 0;
     for (let i = 0; i < 11; i++) {
       const side = i % 2 ? 1 : -1;
       person(i, -21 + side * (1.42 + (i % 3) * 0.32), -10 + i * 2, side * 1.35, t);
     }
-    for (let i = 0; i < 12; i++) {
-      const r = i % 2 ? 8.1 : 10.7;
-      const v = i % 2 ? 0.96 : -1.18;
-      const a = i * Math.PI / 6 + t * v / r;
-      person(i + 11, Math.sin(a) * r, Math.cos(a) * r, a + Math.sign(v) * Math.PI / 2, t, Math.abs(v));
+    // Short groups share a pace. Keep the south approach and the gifts clear.
+    for (const [id, r, start, v] of walkers) {
+      const a = start + t * v / r;
+      person(id, Math.sin(a) * r, Math.cos(a) * r, a + Math.sign(v) * Math.PI / 2, t, Math.abs(v));
     }
+    person(17, -5.7, 5.7, 2.54, t);
+    person(18, -5.04, 6.02, 2.89, t);
+    person(19, 6.26, 4.61, -1.89, t);
+    person(20, 7.06, 4.12, -1.15, t);
+    person(21, 7.58, 4.66, -2.63, t);
     person(25, 8.3, -14, 2.7, t);
     person(26, 9.1, -14.7, -1, t);
     person(27, -5, -2, 1.2, t);

@@ -1,10 +1,12 @@
 import type { Footprint } from './navigation';
-import { bumpMap, color, float, normalWorld, positionWorld, texture, vec2 } from 'three/tsl';
-import { makeBrick, mulberry32 } from './textures';
+import { color, normalMap, normalWorld, positionWorld, texture, vec2 } from 'three/tsl';
+import { glazing, shopBounce, type Surfaces } from './surfaces';
+import type { StreetLighting } from './ground';
+import { clockFace, mulberry32 } from './textures';
 import {
-  AdditiveBlending, BoxGeometry, CanvasTexture, PlaneGeometry, TorusGeometry, CylinderGeometry, SRGBColorSpace, Color, ConeGeometry, ExtrudeGeometry, Group, InstancedMesh,
+  BoxGeometry, CanvasTexture, DoubleSide, PlaneGeometry, TorusGeometry, CylinderGeometry, SRGBColorSpace, Color, ConeGeometry, ExtrudeGeometry, Group, InstancedMesh,
   Matrix4, MeshBasicNodeMaterial, MeshStandardNodeMaterial, Object3D, Shape, SphereGeometry,
-  type BufferGeometry, type Material, type Texture,
+  type BufferGeometry, type Material, Vector3,
 } from 'three/webgpu';
 
 // World-space centre lines, shared with the ground shader. Keep paths clear of the lake.
@@ -17,13 +19,15 @@ export const lanes = [
 export const trailLights = Array.from({ length: 6 }, (_, i) =>
   [(i % 2 ? 1 : -1) * (2 + 0.14 * Math.sin(i * 4)), -39 - i * 4.5] as const);
 
-export function buildVillage(wood: Texture, glass: Texture, softDot: Texture, terrain: (x: number, z: number) => number) {
+export function buildVillage(maps: Surfaces, field: StreetLighting, terrain: (x: number, z: number) => number) {
   const result = new Group();
   const cube = new BoxGeometry();
-  // Soft contact shadows and lamplight pools share two instanced draws.
-  const patch = new PlaneGeometry().rotateX(-Math.PI / 2);
-  const shade = new MeshBasicNodeMaterial({ map: softDot, color: '#080b18', transparent: true, opacity: 0.68, depthWrite: false });
-  const spill = new MeshBasicNodeMaterial({ map: softDot, color: '#ff953c', transparent: true, opacity: 0.34, depthWrite: false, blending: AdditiveBlending });
+  const { wood } = maps;
+  const lamps: Vector3[] = [];
+  function footprint(channel: 0 | 1, x: number, z: number, width: number, depth: number, amount: number) {
+    const coords = new Vector3(x, 0, z).applyMatrix4(origin.matrix);
+    field.stamp(channel, coords.x, coords.z, width, depth, amount, origin.rotation.y);
+  }
   const sphere = new SphereGeometry(0.5, 7, 5);
   const bead = new SphereGeometry(0.5, 5, 3);
   const spire = new ConeGeometry(0.72, 1, 4).rotateY(Math.PI / 4);
@@ -37,18 +41,22 @@ export function buildVillage(wood: Texture, glass: Texture, softDot: Texture, te
   const paint = (color: string) => new MeshStandardNodeMaterial({ color, roughness: 0.85 });
   const snow = paint('#e4efff'), frame = paint('#4e2a20'), cream = paint('#ffddaf');
   const spruce = paint('#18544d'), red = paint('#ae2e36'), copper = paint('#425965');
-  const pane = new MeshBasicNodeMaterial({ map: glass, color: new Color(1.6, 1.4, 1.25) });
-  const postWindow = pane.clone();
+  const pane = glazing(maps.atlas, 'house');
+  const postWindow = glazing(maps.atlas, 'post');
   const light = new MeshBasicNodeMaterial({ color: new Color('#ffbd65').multiplyScalar(3.4) });
   const random = mulberry32(421);
   const ice = new MeshStandardNodeMaterial({ color: '#badbee', roughness: 0.21 });
+  const greenery = new MeshStandardNodeMaterial({ map: maps.fir, alphaTest: 0.41, side: DoubleSide, roughness: 0.84 });
+  const branch = new PlaneGeometry();
   const point = new ConeGeometry(0.5, 1, 6).rotateX(Math.PI);
+  if (maps.snow.normal) snow.normalNode = normalMap(texture(maps.snow.normal, positionWorld.xz.mul(0.57)).rgb, vec2(0.53));
   const roofSnow = new BoxGeometry(1, 1, 1, 7, 1, 3);
   const pos = roofSnow.attributes.position;
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i), z = pos.getZ(i), y = pos.getY(i);
     const ripple = Math.sin(x * 36 + z * 7) * 0.09 + Math.cos(z * 20 + x * 9) * 0.16;
-    pos.setY(i, y + ripple * (y > 0 ? 1 : 0.57));
+    const bulge = 1 + 0.018 * ripple + (y < 0 ? 0.013 : -0.008);
+    pos.setXYZ(i, x * bulge, y + ripple * (y > 0 ? 1 : 0.57), z * bulge);
   }
   roofSnow.computeVertexNormals();
   function icicle(x: number, y: number, z: number) {
@@ -56,9 +64,9 @@ export function buildVillage(wood: Texture, glass: Texture, softDot: Texture, te
     add(ice, x, y - h * 0.42, z, 0.04 + 0.1 * h, h, 0.055, 0, point);
   }
   const softPane = pane.clone();
-  softPane.color.multiplyScalar(0.39);
+  softPane.color.multiplyScalar(0.27);
   const coolPane = pane.clone();
-  coolPane.color.setRGB(0.09, 0.21, 0.43);
+  coolPane.color.setRGB(0.12, 0.35, 0.66);
   const batches = new Map<BufferGeometry, Map<Material, Matrix4[]>>();
   const origin = new Object3D(), part = new Object3D();
 
@@ -87,14 +95,15 @@ export function buildVillage(wood: Texture, glass: Texture, softDot: Texture, te
     const group = batches.get(geo)!;
     if (!group.has(mat)) group.set(mat, []);
     const matrix = new Matrix4().multiplyMatrices(origin.matrix, part.matrix);
+    if (mat === light && h >= 0.16) lamps.push(new Vector3().setFromMatrixPosition(matrix));
     destinations.set(matrix, destination);
     group.get(mat)!.push(matrix);
   }
   function lights(width: number, y: number, z: number, sag: number) {
-    const n = Math.ceil(width / 0.26);
+    const n = Math.ceil(width / 0.22);
     for (let i = 0; i <= n; i++) {
       const t = 2 * i / n - 1;
-      add(light, width * t / 2, y - sag * (1 - t * t), z, 0.085, 0.12, 0.085, 0, sphere);
+      add(light, width * t / 2, y - sag * (1 - t * t), z, 0.059, 0.091, 0.059, 0, sphere);
     }
   }
   function roof(width: number, depth: number, base: number, rise: number, mat: Material) {
@@ -105,6 +114,14 @@ export function buildVillage(wood: Texture, glass: Texture, softDot: Texture, te
       const x = side * width / 4;
       add(frame, x, base + rise / 2, 0, span, 0.14, depth + 0.54, -side * angle);
       add(snow, x, base + rise / 2 + 0.17, 0, span + 0.06, 0.18, depth + 0.62, -side * angle, roofSnow);
+      // Snow collects in uneven pillows where the roof overhangs the gable.
+      const count = Math.ceil(span * 1.85);
+      for (let i = 0; i < count; i++) {
+        const t = (i + 0.43) / count;
+        const size = 0.24 + 0.1 * Math.sin(i * 3.91 + base);
+        add(snow, side * width * t * 0.5, base + rise * (1 - t) + 0.21, depth * 0.5 + 0.285,
+          0.79, size, size * 1.3, -side * angle, sphere);
+      }
     }
   }
   function windowBox(x: number, y: number, z: number, size: number) {
@@ -112,12 +129,14 @@ export function buildVillage(wood: Texture, glass: Texture, softDot: Texture, te
     const lightLevel = random();
     const glazing = destination === 'post' ? postWindow : y < 2.7 || lightLevel < 0.61 ? pane : lightLevel < 0.9 ? softPane : coolPane;
     add(glazing, x, y, z + 0.09, size, size, 0.045);
-    add(snow, x, y - size / 2, z + 0.15, size + 0.27, 0.1, 0.29);
+    add(snow, x, y - size / 2, z + 0.15, size + 0.27, 0.1, 0.29, 0, roofSnow);
+    add(frame, x, y + size * 0.51, z + 0.11, size + 0.21, 0.09, 0.21);
+    for (const side of [-1, 1]) add(frame, x + side * size * 0.49, y, z + 0.1, 0.05, size, 0.14);
   }
   function house(x: number, z: number, yaw: number, eave: number, mat: Material, side: number) {
     site(x, z, yaw);
     solid(4.12, 4.1, eave + 2.3, 0.24);
-    add(shade, 0, 0.025, 0, 8, 1, 7, 0, patch);
+    footprint(1, 0, 0, 8, 7, 1);
     add(mat, 0, eave / 2 - 0.05, 0, 4, eave + 0.1, 3.2);
     roof(4, 3.2, eave, side > 0 ? 1.6 : 2.1, mat);
     add(frame, 0, 0.92, 1.65, 0.91, 1.84, 0.14);
@@ -132,28 +151,31 @@ export function buildVillage(wood: Texture, glass: Texture, softDot: Texture, te
     windowBox(0, eave + 0.35, 1.63, 0.68);
     lights(3.8, eave - 0.1, 1.82, 0.23);
   }
-  const masonry = makeBrick();
-  const brick = new MeshStandardNodeMaterial({ map: masonry, roughness: 0.92 });
-  const face = positionWorld.x.mul(normalWorld.z.abs()).add(positionWorld.z.mul(normalWorld.x.abs()));
-  const bond = texture(masonry, vec2(face, positionWorld.y).mul(0.29));
-  brick.colorNode = bond;
-  brick.normalNode = bumpMap(bond.r, float(1.5));
-  brick.roughnessNode = bond.r.mul(-0.32).add(0.95);
-  timber.bumpMap = wood;
-  timber.bumpScale = 0.48;
-  const gold = new MeshStandardNodeMaterial({ color: '#e4ad58', roughness: 0.34, metalness: 0.32 });
+  const brick = new MeshStandardNodeMaterial({ roughness: 0.92 });
+  const face = positionWorld.x.mul(normalWorld.z).sub(positionWorld.z.mul(normalWorld.x));
+  const wallUV = vec2(face, positionWorld.y);
+  const brickUV = wallUV.mul(0.31);
+  const bond = texture(maps.brick, brickUV);
+  brick.colorNode = bond.rgb.mul(1.25);
+  if (maps.brickNormal) brick.normalNode = normalMap(texture(maps.brickNormal, brickUV).rgb, vec2(1.15));
+  const woodUV = wallUV.mul(vec2(0.32, 0.56));
+  const grain = texture(wood, woodUV);
+  timber.colorNode = grain.rgb.mul(1.9);
+  if (maps.woodNormal) timber.normalNode = normalMap(texture(maps.woodNormal, woodUV).rgb);
+  const gold = new MeshStandardNodeMaterial({ color: '#e4ad58', roughness: 0.23, metalness: 0.75 });
   const slate = paint('#394759');
+  const bounce = shopBounce(field.map);
+  for (const m of [slate, gold, frame, brick, timber, red, spruce, copper, cream, greenery]) m.emissiveNode = bounce;
   const siding = (tint: string) => {
     const mat = paint(tint);
-    const plank = positionWorld.y.mul(4.3);
-    const groove = plank.fract().smoothstep(0, 0.1).mul(0.3).add(0.7);
-    mat.colorNode = color(tint).mul(groove);
+    mat.colorNode = color(tint).mul(grain.r.mul(5.5).add(0.42));
+    mat.normalNode = timber.normalNode;
     return mat;
   };
   const finishes = [brick, siding('#397068'), timber, siding('#516782'), siding('#ad3e3b'), siding('#eed1a2')];
   // Terraced streets enclose the square. Each plot has a shop and upper flats.
   function terrace(x: number, z: number, yaw: number, i: number) {
-    const h = 5.8 + i % 3 * 1.25;
+    const h = 5.8 + i % 3 * 1.25 + Math.sin(x * 17 + z) * 0.35;
     house(x, z, yaw, h, finishes[i % finishes.length], i % 2 ? -1 : 1);
     for (const side of [-1, 1]) {
       for (let y = 3.75; y < h - 0.45; y += 2.4) {
@@ -190,7 +212,7 @@ export function buildVillage(wood: Texture, glass: Texture, softDot: Texture, te
     add(i % 3 ? spruce : red, 0, 0.99, 1.747, 0.8, 1.716, 0.081);
     add(pane, 0, 1.43, 1.793, 0.56, 0.65, 0.036);
     add(gold, 0.28, 0.91, 1.806, 0.085, 0.086, 0.065, 0, sphere);
-    add(spill, 0, 0.028, 2.28, 4.8, 1, 3.1, 0, patch);
+    footprint(0, 0, 2.28, 5.7, 5.3, 0.67);
     for (const side of [-1, 1]) {
       for (const offset of [0.58, 1.765]) {
         add(frame, side * offset, 1.25, 1.77, 0.095, 2.45, 0.21);
@@ -261,7 +283,9 @@ export function buildVillage(wood: Texture, glass: Texture, softDot: Texture, te
   site(12, -23, -0.42);
   solid(18.5, 7.1, 9.2);
   solid(5.4, 7.2, 16.6, 3.3);
-  add(spill, 0, 0.03, 7.6, 11, 1, 7, 0, patch);
+  footprint(0, 0, 7.6, 11, 7, 0.68);
+  footprint(1, 0, 3.3, 23, 4, 0.75);
+  for (const side of [-1, 1]) footprint(0, side * 5.6, 4.2, 9, 4.7, 0.52);
   add(brick, 0, 3.4, 0, 18, 6.9, 6);
   add(slate, 0, 0.38, 0, 18.3, 0.8, 6.2);
   for (const side of [-1, 1]) {
@@ -315,16 +339,23 @@ export function buildVillage(wood: Texture, glass: Texture, softDot: Texture, te
   add(snow, 0, 3.92, 5.62, 4.73, 0.15, 2.25);
   sign('POST  OFFICE', 0, 3.87, 6.78, 4.5, 0.85);
   trimEaves(4.5, 3.42, 6.77);
-  add(cream, 0, 6.03, 4.76, 2.42, 1.52, 0.1);
-  for (const side of [-1, 1]) add(red, side * 0.58, 6.22, 4.84, 1.37, 0.095, 0.08, side * 0.56);
-  add(red, 0, 5.85, 4.89, 0.44, 0.44, 0.12, 0, sphere);
+  // A wreath of crossed cuttings beneath the clock.
+  for (let i = 0; i < 56; i++) {
+    const a = i * Math.PI / 28, x = Math.cos(a) * 0.91, y = 6.06 + Math.sin(a) * 0.91;
+    add(greenery, x, y, 4.91, 0.62, 0.8, 1, a + 0.51, branch, -0.24);
+    add(greenery, x, y, 4.99, 0.46, 0.71, 1, a - 0.42, branch, 0.41);
+    if (i % 2) add(light, x, y, 5.14, 0.064, 0.073, 0.064, 0, sphere);
+    else if (i % 4) add(red, x, y, 5.11, 0.162, 0.162, 0.162, 0, sphere);
+  }
+  for (const side of [-1, 1]) {
+    add(red, side * 0.24, 5.17, 5.18, 0.54, 0.32, 0.25, side * 0.37, sphere);
+    add(red, side * 0.19, 4.93, 5.16, 0.19, 0.54, 0.087, side * 0.45);
+  }
   const dial = new CylinderGeometry(0.5, 0.5, 1, 48).rotateX(Math.PI / 2);
   add(gold, 0, 9.28, 4.76, 2.95, 2.95, 0.21, 0, dial);
-  add(light, 0, 9.28, 4.9, 2.61, 2.61, 0.1, 0, dial);
-  for (let j = 0; j < 12; j++) {
-    const a = j * Math.PI / 6;
-    add(frame, Math.sin(a) * 1.1, 9.28 + Math.cos(a) * 1.1, 4.98, 0.08, 0.25, 0.06, -a);
-  }
+  const pearl = new MeshBasicNodeMaterial({ map: clockFace(), color: new Color(2.1, 1.95, 1.9) });
+  add(pearl, 0, 9.28, 4.9, 2.68, 2.68, 0.1, 0, dial);
+  add(gold, 0, 9.28, 5.05, 0.216, 0.216, 0.12, 0, dial);
   add(frame, -0.32, 9.1, 5, 0.83, 0.12, 0.07, 0.5);
   add(frame, 0.25, 9.7, 5, 0.1, 1.04, 0.07, -0.54);
   for (const side of [-1, 1]) {
@@ -358,13 +389,18 @@ export function buildVillage(wood: Texture, glass: Texture, softDot: Texture, te
   function stall(x: number, z: number, yaw: number, trim: Material, goods: Material) {
     site(x, z, yaw);
     solid(2.8, 2.3, 2.85, 0.2);
-    add(shade, 0, 0.025, 0, 4, 1, 3, 0, patch);
-    add(spill, 0, 0.03, 1.65, 4.6, 1, 4.8, 0, patch);
+    footprint(1, 0, 0, 5.2, 3.8, 0.99);
+    footprint(0, 0, 1.65, 5.2, 6, 0.78);
     add(timber, 0, 0.42, 0, 2.35, 0.96, 1.34);
     add(frame, 0, 0.91, 0, 2.54, 0.13, 1.52);
     for (const sign of [-1, 1]) {
       add(frame, sign * 1.08, 1.5, 0.54, 0.11, 1.66, 0.11);
       add(frame, sign * 1.08, 1.5, -0.54, 0.11, 1.66, 0.11);
+    }
+    add(light, 0, 1.936, 0.22, 0.17, 0.13, 0.17, 0, sphere);
+    for (const x of [-1.04, 1.04]) {
+      add(greenery, x, 1.72, 0.71, 0.36, 0.63, 1, x * 0.3, branch, -0.31);
+      add(red, x, 1.77, 0.81, 0.105, 0.105, 0.105, 0, sphere);
     }
     add(trim, 0, 2.28, 0, 2.68, 0.17, 1.93, 0, cube, 0.18);
     add(snow, 0, 2.41, 0, 2.76, 0.14, 2, 0, cube, 0.18);
@@ -466,13 +502,31 @@ export function buildVillage(wood: Texture, glass: Texture, softDot: Texture, te
     const a = (i + 0.5) * Math.PI / 6;
     if (i === 7) continue; // Keep the cabin porch clear.
     site(Math.sin(a) * 14.9, Math.cos(a) * 14.9, a + Math.PI);
-    for (const side of [-1, 1]) add(frame, side * 0.74, 0.2, 0, 0.14, 0.53, 0.46);
-    add(timber, 0, 0.5, 0, 2.08, 0.15, 0.57);
-    add(timber, 0, 0.81, -0.25, 2.08, 0.42, 0.11);
-    add(snow, 0, 1.04, -0.25, 2.12, 0.09, 0.15);
+    for (const side of [-1, 1]) add(slate, side * 0.83, 0.2, 0, 0.079, 0.49, 0.42);
+    for (let slat = 0; slat < 4; slat++) {
+      add(timber, 0, 0.49, slat * 0.14 - 0.22, 2.08, 0.095, 0.127);
+      add(timber, 0, 0.65 + 0.106 * slat, -0.24 - slat * 0.024, 2.08, 0.091, 0.069, 0, cube, -0.2);
+    }
+    for (const x of [-0.83, 0.83]) {
+      add(slate, x, 0.65, -0.31, 0.055, 0.85, 0.073, 0, cube, -0.2);
+      add(slate, x, 0.43, 0, 0.071, 0.083, 0.61);
+    }
+    add(snow, 0, 1.04, -0.31, 2.11, 0.084, 0.145, 0, roofSnow);
+    // Leave the central approach open between the two benches.
+    if (i === 0 || i === 11) continue;
     solid(0.28, 0.28, 4, 0, 1.63);
-    add(spill, 1.63, 0.03, 0, 6.8, 1, 6.8, 0, patch);
-    add(slate, 1.63, 1.65, 0, 0.105, 3.3, 0.105);
+    footprint(0, 1.63, 0, 8.5, 8.5, 0.62);
+    footprint(1, 1.63, 0, 1.22, 1.22, 1);
+    footprint(1, 0, 0, 3.95, 1.65, 0.77);
+    add(slate, 1.63, 1.65, 0, 0.115, 3.3, 0.115, 0, mug);
+    for (const h of [0.13, 0.67, 2.87, 3.12, 3.73]) {
+      const r = h < 0.5 ? 0.45 : h === 2.87 ? 0.2 : 0.5;
+      add(slate, 1.63, h, 0, r, 0.087, r, 0, mug);
+      add(gold, 1.63, h + 0.053, 0, r * 0.9, 0.027, r * 0.9, 0, mug);
+    }
+    for (const dx of [-0.18, 0.18]) for (const dz of [-0.18, 0.18])
+      add(slate, 1.63 + dx, 3.43, dz, 0.04, 0.62, 0.04);
+    add(gold, 1.63, 4.16, 0, 0.12, 0.22, 0.12, 0, sphere);
     add(slate, 1.63, 0.32, 0, 0.25, 0.64, 0.25);
     add(light, 1.63, 3.43, 0, 0.34, 0.56, 0.34);
     add(slate, 1.63, 3.88, 0, 0.71, 0.36, 0.71, 0, spire);
@@ -497,7 +551,8 @@ export function buildVillage(wood: Texture, glass: Texture, softDot: Texture, te
     for (let i = 0; i <= n; i++) {
       const x = (i / n - 0.5) * width;
       const h = y - 0.17 * Math.abs(Math.sin(i / n * Math.PI * 3));
-      add(spruce, x, h, z, 0.29, 0.18, 0.21, Math.sin(i * 2), sphere);
+      add(greenery, x, h, z, 0.38, 0.46, 1, 1.07 + 0.56 * Math.sin(i * 2), branch, 0.37 * Math.sin(i));
+      add(greenery, x, h, z + 0.04, 0.29, 0.36, 1, -1.1 + 0.5 * Math.cos(i), branch, 0.52 * Math.cos(i * 3));
       if (i % 3 === 0) add(light, x, h - 0.06, z + 0.13, 0.07, 0.09, 0.07, 0, sphere);
       if (i % 7 === 1) add(red, x, h, z + 0.11, 0.115, 0.115, 0.115, 0, sphere);
     }
@@ -543,7 +598,7 @@ export function buildVillage(wood: Texture, glass: Texture, softDot: Texture, te
     add(frame, x, 0.91, 2.34, 0.22, 0.07, 0.22);
     add(light, x, 1.095, 2.34, 0.169, 0.294, 0.169);
     add(spruce, x, 1.31, 2.34, 0.34, 0.16, 0.34, 0, spire);
-    add(spill, x, 0.025, 2.61, 2.3, 1, 2.26, 0, patch);
+    footprint(0, x, 2.61, 3.3, 3.26, 0.53);
     for (const dx of [-0.088, 0.088]) add(frame, x + dx, 1.094, 2.432, 0.022, 0.31, 0.022);
   }
   add(timber, 0, 0.083, 2.05, 3.38, 0.17, 0.96);
@@ -570,7 +625,8 @@ export function buildVillage(wood: Texture, glass: Texture, softDot: Texture, te
   trimEaves(4.8, 2.57, 1.87);
   for (let i = 0; i < 24; i++) {
     const a = i * Math.PI / 12;
-    add(i % 5 ? spruce : red, Math.cos(a) * 0.24, 1.19 + Math.sin(a) * 0.24, 1.81, 0.14, 0.14, 0.12, 0, sphere);
+    add(greenery, Math.cos(a) * 0.24, 1.19 + Math.sin(a) * 0.24, 1.86, 0.21, 0.26, 1, a + 0.4, branch, -0.34);
+    if (i % 3 === 0) add(i % 2 ? gold : red, Math.cos(a) * 0.24, 1.19 + Math.sin(a) * 0.24, 1.92, 0.068, 0.068, 0.068, 0, sphere);
   }
   for (const sign of [-1, 1]) {
     add(frame, sign * 2.11, 1.3, 1.72, 0.15, 2.65, 0.15);
@@ -591,8 +647,24 @@ export function buildVillage(wood: Texture, glass: Texture, softDot: Texture, te
   for (const side of [-1, 1]) {
     site(side * 11.5, -6.8, -side * 0.7);
     festoon(3.1, 4.8);
-    site(side * 8.5, 18.5, 0);
-    festoon(9, 5);
+    site(side * 9.65, 18.5, 0);
+    festoon(6.7, 5);
+    // Continue the two entrance cables to the tree. Each segment uses the
+    // same catenary approximation for the wire, socket and suspended bulb.
+    const dx = -side * 6.3, dz = -18.5, span = Math.hypot(dx, dz);
+    const segments = 66;
+    for (let i = 0; i < segments; i++) {
+      const t = (i + 0.5) / segments;
+      const h = 4.94 + t * 4.68 - 7.2 * t * (1 - t);
+      site(side * 6.3 + dx * t, dz * t + 18.5, Math.atan2(-dz, dx));
+      const pitch = Math.atan2(4.68 + 7.2 * (2 * t - 1), span);
+      add(slate, 0, h, 0, span * 1.01 / (segments * Math.cos(pitch)), 0.014, 0.014, pitch);
+      if (i % 2) continue;
+      const drop = 0.09 + 0.07 * Math.cos(i * 1.53);
+      add(slate, 0, h - drop / 2, 0, 0.027, drop, 0.027);
+      add(light, 0, h - drop - 0.058, 0, 0.084, 0.127, 0.084, 0, sphere);
+      lamps.push(new Vector3(origin.position.x, h - drop - 0.058, origin.position.z));
+    }
   }
 
   // Snow trail with low lanterns laid on the actual terrain.
@@ -629,11 +701,10 @@ export function buildVillage(wood: Texture, glass: Texture, softDot: Texture, te
     for (const [material, matrices] of materials) {
       const mesh = new InstancedMesh(geometry, material, matrices.length);
       matrices.forEach((matrix, index) => mesh.setMatrixAt(index, matrix));
-      if (geometry === patch) mesh.raycast = () => {};
       mesh.userData.destinations = matrices.map(matrix => destinations.get(matrix));
       mesh.castShadow = mesh.receiveShadow = material instanceof MeshStandardNodeMaterial;
       result.add(mesh);
     }
   }
-  return { group: result, postWindow, sites };
+  return { group: result, postWindow, sites, lamps };
 }

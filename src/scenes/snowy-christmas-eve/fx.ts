@@ -2,15 +2,12 @@ import {
   AdditiveBlending, BackSide, SphereGeometry,
   InstancedBufferGeometry,
   InstancedBufferAttribute,
-  CircleGeometry,
   Color,
   DoubleSide,
   Group,
   Mesh,
   MeshBasicNodeMaterial,
-  MeshStandardNodeMaterial,
   PlaneGeometry,
-  RingGeometry,
   Sprite,
   SpriteNodeMaterial,
   Vector3,
@@ -21,10 +18,8 @@ import {
   color,
   mix,
   mx_noise_float,
-  normalView,
   positionLocal,
   positionWorld,
-  reflector,
   sin,
   texture,
   uniform,
@@ -71,16 +66,16 @@ function billboardGeometry(count: number) {
 }
 
 /** One soft amber aura per fairy light, including on the direct WebGL path. */
-export function createLampGlows(lamps: Vector3[], softDot: Texture, clock: FxClock) {
+export function createLampGlows(lamps: Vector3[], softDot: Texture, clock: FxClock, size = 0.35) {
   const geometry = billboardGeometry(lamps.length);
   geometry.setAttribute('aLamp', new InstancedBufferAttribute(new Float32Array(lamps.flatMap(p => p.toArray())), 3));
   const center = attribute('aLamp', 'vec3') as unknown as ReturnType<typeof vec3>;
   const material = new SpriteNodeMaterial({ transparent: true, depthWrite: false, blending: AdditiveBlending, map: softDot });
   material.positionNode = center;
-  material.scaleNode = vec2(0.31);
+  material.scaleNode = vec2(size);
   material.colorNode = color('#ffad49');
-  const shimmer = sin(center.y.mul(18).add(clock.time.mul(1.8))).mul(0.11).add(0.39);
-  material.opacityNode = texture(softDot, uv()).a.pow(2).mul(shimmer);
+  const shimmer = sin(center.y.mul(18).add(clock.time.mul(1.8))).mul(0.07).add(size > 1 ? 0.113 : 0.23);
+  material.opacityNode = texture(softDot, uv()).a.pow(3.5).mul(shimmer);
   const mesh = new Mesh(geometry, material);
   mesh.frustumCulled = false;
   return mesh;
@@ -92,9 +87,9 @@ function snowMesh(geometry: InstancedBufferGeometry, clock: FxClock, softDot: Te
   const seed = attribute('aSeed', 'vec4') as unknown as ReturnType<typeof vec4>;
   const t = clock.time;
   const material = new SpriteNodeMaterial({ transparent: true, depthWrite: false, map: softDot });
-  material.scaleNode = vec2(seed.w.mul(0.045));
-  material.colorNode = color('#e8f1ff');
-  material.opacityNode = texture(softDot, uv()).a.mul(0.72);
+  material.scaleNode = vec2(seed.w.mul(0.04));
+  material.colorNode = color('#d2e4ff');
+  material.opacityNode = texture(softDot, uv()).a.mul(0.84);
   // Double mod keeps y positive on both GLSL and WGSL remainder semantics.
   const y = seed.y.sub(t.mul(seed.w)).mod(HEIGHT).add(HEIGHT).mod(HEIGHT);
   const x = seed.x.add(sin(t.mul(0.35).add(seed.y)).mul(1.1));
@@ -126,7 +121,7 @@ export function createStars(clock: FxClock, softDot: Texture, count = 1700) {
   const star = attribute('aStar', 'vec3') as unknown as ReturnType<typeof vec3>;
   const material = new SpriteNodeMaterial({ transparent: true, depthWrite: false, blending: AdditiveBlending, map: softDot });
   material.positionNode = star;
-  material.scaleNode = vec2(sin(star.x.mul(12)).mul(0.14).add(0.33));
+  material.scaleNode = vec2(sin(star.x.mul(12)).mul(0.11).add(0.21));
   material.fog = false;
   material.colorNode = color('#cfe0ff');
   const twinkle = sin(clock.time.mul(1.4).add(star.x.mul(13.7))).mul(0.28).add(0.75);
@@ -138,17 +133,24 @@ export function createStars(clock: FxClock, softDot: Texture, count = 1700) {
 
 /* ————— Night sky and folded curtains ————— */
 
+export const moonDirection = new Vector3(-0.45, 0.42, -1).normalize();
+
 export function createSky() {
   const material = new MeshBasicNodeMaterial({ fog: false, side: BackSide, depthWrite: false });
   const ray = positionWorld.sub(cameraPosition).normalize();
   const elevation = ray.y.max(0);
-  const sky = mix(color('#334c70'), color('#0b1834'), elevation.smoothstep(0, 0.38));
-  const zenith = mix(sky, color('#030819'), elevation.smoothstep(0.28, 0.83));
-  const distance = ray.sub(vec3(-0.42, 0.255, -1).normalize()).length();
-  const halo = distance.mul(-11).exp().mul(0.27).add(distance.mul(-50).exp().mul(0.4));
-  const moon = distance.smoothstep(0.024, 0.025).oneMinus();
-  const maria = mx_noise_float(ray.mul(187)).mul(0.48).add(1.65);
-  material.colorNode = zenith.add(color('#8bbfff').mul(halo)).add(color('#e2efff').mul(moon.mul(maria)));
+  const sky = mix(color('#345678'), color('#0a1d38'), elevation.smoothstep(0, 0.45));
+  const zenith = mix(sky, color('#02071b'), elevation.smoothstep(0.19, 0.83));
+  const distance = ray.sub(vec3(moonDirection)).length();
+  const halo = distance.mul(-9).exp().mul(0.16).add(distance.mul(-60).exp().mul(0.66));
+  const moon = distance.smoothstep(0.0041, 0.0052).oneMinus();
+  const q = ray.xz.div(elevation.add(0.11));
+  const cloud = mx_noise_float(q.mul(1.42)).add(mx_noise_float(q.mul(4.71)).mul(0.51))
+    .add(mx_noise_float(q.mul(13.9)).mul(0.23)).add(mx_noise_float(q.mul(45)).mul(0.085));
+  const wisps = cloud.smoothstep(-0.46, 0.72).mul(elevation.smoothstep(0, 0.17));
+  const light = color('#9bcbff').mul(halo).mul(wisps.add(0.43));
+  material.colorNode = zenith.add(light).add(color('#3c5576').mul(wisps).mul(0.37))
+    .add(color('#def2ff').mul(moon.mul(4)));
   const dome = new Mesh(new SphereGeometry(248, 40, 24), material);
   dome.renderOrder = -10;
   return dome;
@@ -185,61 +187,13 @@ export function createAurora(clock: FxClock, second = false) {
   const peak = h.smoothstep(-0.056, 0.025).mul(h.max(0).mul(-4.7).exp());
   const glow = h.abs().mul(-6.2).exp().mul(0.16);
   const edge = u.smoothstep(0, 0.19).mul(u.smoothstep(0.81, 1).oneMinus());
-  const base = mix(color('#4bff94'), color('#28bcea'), u.smoothstep(0.42, 0.76));
+  const base = mix(color('#4fffc3'), color('#39a1db'), u.smoothstep(0.42, 0.76));
   mat.colorNode = mix(second ? color('#63aaff') : base, color('#be66e6'), v.smoothstep(0.16, 0.56));
   mat.opacityNode = peak.mul(strands.max(0)).add(glow).mul(density).mul(edge)
-    .mul(v.smoothstep(0, 0.065)).mul(v.smoothstep(0.67, 1).oneMinus()).mul(second ? 0.39 : 0.86);
+    .mul(v.smoothstep(0, 0.065)).mul(v.smoothstep(0.67, 1).oneMinus()).mul(second ? 0.115 : 0.295);
   const mesh = new Mesh(geometry, mat);
   mesh.frustumCulled = false;
   return mesh;
-}
-
-/* ————— Frozen pond with real planar reflection ————— */
-
-export function createIcePond(useReflection = true) {
-  const group = new Group();
-  const material = new MeshBasicNodeMaterial();
-  const ice = new Mesh(new CircleGeometry(7.6, 64), material);
-  const reflection = useReflection ? reflector({ target: ice, resolutionScale: 0.5, bounces: false }) : null;
-  if (reflection) {
-    const fresnel = normalView.z.abs().oneMinus().clamp(0, 1).pow(2.2).mul(0.72).add(0.2);
-    const tint = mix(
-      color('#0d1c2c'),
-      color('#1c3247'),
-      mx_noise_float(positionWorld.mul(1.4)).mul(0.5).add(0.5),
-    );
-    const cracks = mx_noise_float(positionWorld.mul(2.2)).abs().oneMinus().clamp(0, 1).pow(85).mul(0.012);
-    material.colorNode = mix(tint, reflection.rgb.mul(color('#9fb6cc')), fresnel).add(cracks);
-  }
-  const fallback = new MeshBasicNodeMaterial();
-  fallback.colorNode = mix(
-      color('#101f30'),
-      color('#22394f'),
-      mx_noise_float(positionWorld.mul(1.4)).mul(0.5).add(0.5),
-    );
-  if (!reflection) ice.material = fallback;
-  ice.rotation.x = -Math.PI / 2;
-  ice.position.set(24, 0.03, 3.0);
-  group.add(ice);
-
-  const rim = new Mesh(
-    new RingGeometry(7.55, 8.0, 64),
-    new MeshStandardNodeMaterial({ color: new Color('#aebfd4'), roughness: 0.95 }),
-  );
-  rim.rotation.x = -Math.PI / 2;
-  rim.position.set(24, 0.035, 3.0);
-  group.add(rim);
-  return {
-    group,
-    setEconomy(enabled: boolean) {
-      ice.material = reflection && !enabled ? material : fallback;
-    },
-    dispose() {
-      reflection?.dispose();
-      // The active material belongs to the scene graph.
-      (ice.material === material ? fallback : material).dispose();
-    },
-  };
 }
 
 /* ————— Chimney smoke: a dozen sprites with individual lifecycles ————— */

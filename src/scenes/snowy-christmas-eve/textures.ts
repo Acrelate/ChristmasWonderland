@@ -37,6 +37,38 @@ export function makeSoftCircleTexture() {
   });
 }
 
+/** Backlit enamel with a brass chapter ring. The moving parts sit above the dial. */
+export function clockFace() {
+  return canvasTexture(512, (ctx, size) => {
+    ctx.translate(size / 2, size / 2);
+    const enamel = ctx.createRadialGradient(0, -28, 28, 0, 0, 252);
+    enamel.addColorStop(0, '#fff1c7');
+    enamel.addColorStop(0.71, '#ffca7a');
+    enamel.addColorStop(0.96, '#ce8937');
+    enamel.addColorStop(1, '#452516');
+    ctx.fillStyle = enamel;
+    ctx.fillRect(-256, -256, 512, 512);
+    ctx.fillStyle = ctx.strokeStyle = '#361c12';
+    for (const radius of [136, 143, 209, 241, 246]) {
+      ctx.beginPath();
+      ctx.arc(0, 0, radius, 0, 2 * Math.PI);
+      ctx.lineWidth = radius === 241 ? 5 : 2;
+      ctx.stroke();
+    }
+    ctx.font = 'bold 48px Georgia, serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const hours = ['XII', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI'];
+    for (let k = 0; k < 60; k++) {
+      if (k % 5 === 0) {
+        ctx.fillText(hours[k / 5], 0, -172, 80);
+        ctx.fillRect(-4, -239, 8, 28);
+      } else ctx.fillRect(-2, -239, 4, 15);
+      ctx.rotate(Math.PI / 30);
+    }
+  });
+}
+
 /** Vertical plank wood grain for the cabin walls. */
 export function makeWoodTexture() {
   const rng = mulberry32(20261224);
