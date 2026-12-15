@@ -3,7 +3,7 @@ import {
   TextureLoader, type Texture,
 } from 'three/webgpu';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
-import { cameraPosition, color, diffuseColor, instanceIndex, materialColor, mix, normalWorld, positionWorld, uv, vec2, texture } from 'three/tsl';
+import { cameraPosition, color, instanceIndex, materialColor, mix, normalWorld, positionWorld, uv, vec2, texture } from 'three/tsl';
 import type { DisposableBag } from '@/engine/core/disposable';
 import { makeBrick, makeFirSpray, makeWindowTexture, makeWoodTexture } from './textures';
 
@@ -71,13 +71,4 @@ export function glazing(atlas: Texture | null, room: 'house' | 'post' | 'cabin' 
   const lit = interior.add(color('#321804')).mul(materialColor.rgb);
   glass.colorNode = mix(color('#221711'), mix(lit, color('#537aa1'), fresnel), bars);
   return glass;
-}
-
-// Approximate bounced light with the same field used by the paving. Shade
-// vertical faces more strongly than the tops of roofs and awnings.
-export function shopBounce(field: Texture) {
-  const spill = texture(field, positionWorld.xz.div(80).add(0.5)).r;
-  const height = positionWorld.y.smoothstep(1.65, 4.4).oneMinus();
-  const facing = normalWorld.y.mul(0.32).add(0.68);
-  return diffuseColor.rgb.mul(color('#ffb05b')).mul(spill.mul(1.72)).mul(height).mul(facing);
 }

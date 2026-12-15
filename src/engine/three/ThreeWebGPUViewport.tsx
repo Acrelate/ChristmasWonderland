@@ -29,6 +29,8 @@ export interface SceneController {
   seek?: (time: number) => void;
   render?: () => void | Promise<void>;
   resize?: (width: number, height: number) => void;
+  /** Save the next rendered frame, when the scene supports it. */
+  capture?: (done: (blob: Blob | null) => void) => void;
 }
 
 interface ThreeWebGPUViewportProps {
@@ -186,6 +188,49 @@ export default function ThreeWebGPUViewport({
           step: (dt = 1 / 60) => draw(dt),
           setTime: (time: number) => draw(0, time, true),
           backend: (isWebGPU ? 'webgpu' : 'webgl2') as RenderBackend,
+          ...(import.meta.env.DEV ? {
+            scene: controller.scene,
+            camera: controller.camera,
+            renderer,
+            act: (action: string) => (controller as { act?: (action: string) => void }).act?.(action),
+            // Renders one frame and resolves with a JPEG of the canvas alone. It
+            // copies the swap chain texture, so it also works while the tab is
+            // hidden and toBlob() would return black.
+            async snapshot(quality = 0.86) {
+              await draw(0);
+              const device = (renderer!.backend as { device?: GPUDevice }).device;
+              const context = canvas.getContext('webgpu');
+              if (!device || !context) return null;
+              const texture = context.getCurrentTexture();
+              const width = texture.width, height = texture.height;
+              const bytesPerRow = Math.ceil(width * 4 / 256) * 256;
+              const buffer = device.createBuffer({ size: bytesPerRow * height, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+              const encoder = device.createCommandEncoder();
+              encoder.copyTextureToBuffer({ texture }, { buffer, bytesPerRow }, { width, height });
+              device.queue.submit([encoder.finish()]);
+              await buffer.mapAsync(GPUMapMode.READ);
+              const source = new Uint8Array(buffer.getMappedRange());
+              const bgra = texture.format.startsWith('bgra');
+              const page = document.createElement('canvas');
+              page.width = width; page.height = height;
+              const ctx2d = page.getContext('2d')!;
+              const image = ctx2d.createImageData(width, height);
+              for (let y = 0; y < height; y++) {
+                const row = y * bytesPerRow, out = y * width * 4;
+                for (let x = 0; x < width; x++) {
+                  const s = row + x * 4, o = out + x * 4;
+                  image.data[o] = source[s + (bgra ? 2 : 0)];
+                  image.data[o + 1] = source[s + 1];
+                  image.data[o + 2] = source[s + (bgra ? 0 : 2)];
+                  image.data[o + 3] = 255;
+                }
+              }
+              buffer.unmap();
+              buffer.destroy();
+              ctx2d.putImageData(image, 0, 0);
+              return page.toDataURL('image/jpeg', quality);
+            },
+          } : {}),
         };
         (window as unknown as { __STAGE__?: typeof stage }).__STAGE__ = stage;
         bag.onDispose(() => {

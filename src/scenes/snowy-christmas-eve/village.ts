@@ -1,7 +1,7 @@
 import type { Footprint } from './navigation';
+import type { LightVolume } from './lightvolume';
 import { color, normalMap, normalWorld, positionWorld, texture, vec2 } from 'three/tsl';
-import { glazing, shopBounce, type Surfaces } from './surfaces';
-import type { StreetLighting } from './ground';
+import { glazing, type Surfaces } from './surfaces';
 import { clockFace, mulberry32 } from './textures';
 import {
   BoxGeometry, CanvasTexture, DoubleSide, PlaneGeometry, TorusGeometry, CylinderGeometry, SRGBColorSpace, Color, ConeGeometry, ExtrudeGeometry, Group, InstancedMesh,
@@ -19,15 +19,15 @@ export const lanes = [
 export const trailLights = Array.from({ length: 6 }, (_, i) =>
   [(i % 2 ? 1 : -1) * (2 + 0.14 * Math.sin(i * 4)), -39 - i * 4.5] as const);
 
-export function buildVillage(maps: Surfaces, field: StreetLighting, terrain: (x: number, z: number) => number) {
+// `light` receives the fixed emitters and the buildings that block them, for
+// the baked light volume.
+export function buildVillage(maps: Surfaces, terrain: (x: number, z: number) => number, volume: LightVolume) {
   const result = new Group();
   const cube = new BoxGeometry();
   const { wood } = maps;
   const lamps: Vector3[] = [];
-  function footprint(channel: 0 | 1, x: number, z: number, width: number, depth: number, amount: number) {
-    const coords = new Vector3(x, 0, z).applyMatrix4(origin.matrix);
-    field.stamp(channel, coords.x, coords.z, width, depth, amount, origin.rotation.y);
-  }
+  // Linear-light tints for the baked emitters.
+  const warm = new Color('#ffb877'), cool = new Color('#9fc4ff');
   const sphere = new SphereGeometry(0.5, 7, 5);
   const bead = new SphereGeometry(0.5, 5, 3);
   const spire = new ConeGeometry(0.72, 1, 4).rotateY(Math.PI / 4);
@@ -73,11 +73,20 @@ export function buildVillage(maps: Surfaces, field: StreetLighting, terrain: (x:
   const destinations = new Map<Matrix4, string>();
   let destination = '';
   const sites: Footprint[] = [];
+  // Positions of the plaza lamp heads, which the scene turns into real lights.
+  const hero: Vector3[] = [];
   function solid(width: number, depth: number, height: number, front = 0, offset = 0) {
     const { x, z } = origin.position;
     const cos = Math.cos(origin.rotation.y), sin = Math.sin(origin.rotation.y);
     sites.push({ x: x + sin * front + cos * offset, z: z + cos * front - sin * offset, cos, sin,
       halfWidth: width / 2 + 0.35, halfDepth: depth / 2 + 0.35, height: height + 0.4 });
+  }
+  // The true, unpadded box of a structure, as an obstacle to baked light.
+  function occludes(width: number, depth: number, height: number, front = 0, offset = 0) {
+    const { x, z } = origin.position;
+    const cos = Math.cos(origin.rotation.y), sin = Math.sin(origin.rotation.y);
+    volume.occlude({ x: x + sin * front + cos * offset, z: z + cos * front - sin * offset,
+      hw: width / 2, hd: depth / 2, h: height, c: cos, s: sin });
   }
   function site(x: number, z: number, yaw: number) {
     origin.position.set(x, 0, z);
@@ -98,6 +107,25 @@ export function buildVillage(maps: Surfaces, field: StreetLighting, terrain: (x:
     if (mat === light && h >= 0.16) lamps.push(new Vector3().setFromMatrixPosition(matrix));
     destinations.set(matrix, destination);
     group.get(mat)!.push(matrix);
+    // Bulbs and lit windows feed the light volume. A bulb's strength follows
+    // its size; a window shines from just outside the glass.
+    if (mat === light && !quiet) {
+      const at = new Vector3().setFromMatrixPosition(matrix);
+      volume.emit({ x: at.x, y: at.y, z: at.z, r: warm.r, g: warm.g, b: warm.b,
+        intensity: 92 * h ** 1.5, range: 1.7 + 14 * h, bounce: h >= 0.2 ? 1 : 0 });
+    } else if (mat === pane || mat === softPane || mat === coolPane || mat === postWindow) {
+      const out = new Vector3().setFromMatrixColumn(matrix, 2).normalize();
+      const at = new Vector3().setFromMatrixPosition(matrix).addScaledVector(out, 0.32);
+      const tint = mat === coolPane ? cool : warm, level = mat === coolPane ? 0.5 : mat === softPane ? 0.45 : 1;
+      volume.emit({ x: at.x, y: at.y, z: at.z, r: tint.r, g: tint.g, b: tint.b,
+        intensity: 7.5 * w * h * level, range: 5.2, bounce: 0.8, nx: out.x, nz: out.z });
+    }
+  }
+  // Set while adding bulbs whose direct light comes from a real PointLight, so
+  // the volume only receives their ground bounce.
+  let quiet = false;
+  function bounceOnly(x: number, y: number, z: number, intensity: number, tint: Color) {
+    volume.emit({ x, y, z, r: tint.r, g: tint.g, b: tint.b, intensity, range: 0.1, bounce: 1 });
   }
   function lights(width: number, y: number, z: number, sag: number) {
     const n = Math.ceil(width / 0.22);
@@ -136,7 +164,7 @@ export function buildVillage(maps: Surfaces, field: StreetLighting, terrain: (x:
   function house(x: number, z: number, yaw: number, eave: number, mat: Material, side: number) {
     site(x, z, yaw);
     solid(4.12, 4.1, eave + 2.3, 0.24);
-    footprint(1, 0, 0, 8, 7, 1);
+    occludes(4, 3.2, eave + 2.1);
     add(mat, 0, eave / 2 - 0.05, 0, 4, eave + 0.1, 3.2);
     roof(4, 3.2, eave, side > 0 ? 1.6 : 2.1, mat);
     add(frame, 0, 0.92, 1.65, 0.91, 1.84, 0.14);
@@ -164,8 +192,6 @@ export function buildVillage(maps: Surfaces, field: StreetLighting, terrain: (x:
   if (maps.woodNormal) timber.normalNode = normalMap(texture(maps.woodNormal, woodUV).rgb);
   const gold = new MeshStandardNodeMaterial({ color: '#e4ad58', roughness: 0.23, metalness: 0.75 });
   const slate = paint('#394759');
-  const bounce = shopBounce(field.map);
-  for (const m of [slate, gold, frame, brick, timber, red, spruce, copper, cream, greenery]) m.emissiveNode = bounce;
   const siding = (tint: string) => {
     const mat = paint(tint);
     mat.colorNode = color(tint).mul(grain.r.mul(5.5).add(0.42));
@@ -212,7 +238,6 @@ export function buildVillage(maps: Surfaces, field: StreetLighting, terrain: (x:
     add(i % 3 ? spruce : red, 0, 0.99, 1.747, 0.8, 1.716, 0.081);
     add(pane, 0, 1.43, 1.793, 0.56, 0.65, 0.036);
     add(gold, 0.28, 0.91, 1.806, 0.085, 0.086, 0.065, 0, sphere);
-    footprint(0, 0, 2.28, 5.7, 5.3, 0.67);
     for (const side of [-1, 1]) {
       for (const offset of [0.58, 1.765]) {
         add(frame, side * offset, 1.25, 1.77, 0.095, 2.45, 0.21);
@@ -282,10 +307,9 @@ export function buildVillage(maps: Surfaces, field: StreetLighting, terrain: (x:
   destination = 'post';
   site(12, -23, -0.42);
   solid(18.5, 7.1, 9.2);
+  occludes(18, 6, 9.2);
   solid(5.4, 7.2, 16.6, 3.3);
-  footprint(0, 0, 7.6, 11, 7, 0.68);
-  footprint(1, 0, 3.3, 23, 4, 0.75);
-  for (const side of [-1, 1]) footprint(0, side * 5.6, 4.2, 9, 4.7, 0.52);
+  occludes(4.6, 4.2, 13.2, 2.6);
   add(brick, 0, 3.4, 0, 18, 6.9, 6);
   add(slate, 0, 0.38, 0, 18.3, 0.8, 6.2);
   for (const side of [-1, 1]) {
@@ -389,8 +413,8 @@ export function buildVillage(maps: Surfaces, field: StreetLighting, terrain: (x:
   function stall(x: number, z: number, yaw: number, trim: Material, goods: Material) {
     site(x, z, yaw);
     solid(2.8, 2.3, 2.85, 0.2);
-    footprint(1, 0, 0, 5.2, 3.8, 0.99);
-    footprint(0, 0, 1.65, 5.2, 6, 0.78);
+    // Only the counter blocks light; the canopy is open underneath.
+    occludes(2.5, 1.5, 1.0);
     add(timber, 0, 0.42, 0, 2.35, 0.96, 1.34);
     add(frame, 0, 0.91, 0, 2.54, 0.13, 1.52);
     for (const sign of [-1, 1]) {
@@ -470,6 +494,7 @@ export function buildVillage(maps: Surfaces, field: StreetLighting, terrain: (x:
   solid(6.3, 3.6, 6);
   add(timber, 0, 1.75, 0, 6, 3.5, 3);
   roof(6, 3, 3.5, 2.3, timber);
+  occludes(6, 3, 5.8);
   for (const x of [-1.85, 0, 1.85]) windowBox(x, 1.55, 1.55, 1.36);
   trimEaves(6, 3.35, 1.74);
   sign('BAKERY', 0, 2.82, 1.78, 2.6, 0.64);
@@ -515,9 +540,6 @@ export function buildVillage(maps: Surfaces, field: StreetLighting, terrain: (x:
     // Leave the central approach open between the two benches.
     if (i === 0 || i === 11) continue;
     solid(0.28, 0.28, 4, 0, 1.63);
-    footprint(0, 1.63, 0, 8.5, 8.5, 0.62);
-    footprint(1, 1.63, 0, 1.22, 1.22, 1);
-    footprint(1, 0, 0, 3.95, 1.65, 0.77);
     add(slate, 1.63, 1.65, 0, 0.115, 3.3, 0.115, 0, mug);
     for (const h of [0.13, 0.67, 2.87, 3.12, 3.73]) {
       const r = h < 0.5 ? 0.45 : h === 2.87 ? 0.2 : 0.5;
@@ -528,7 +550,13 @@ export function buildVillage(maps: Surfaces, field: StreetLighting, terrain: (x:
       add(slate, 1.63 + dx, 3.43, dz, 0.04, 0.62, 0.04);
     add(gold, 1.63, 4.16, 0, 0.12, 0.22, 0.12, 0, sphere);
     add(slate, 1.63, 0.32, 0, 0.25, 0.64, 0.25);
+    quiet = true;
     add(light, 1.63, 3.43, 0, 0.34, 0.56, 0.34);
+    quiet = false;
+    // The plaza lamps are real PointLights; the volume keeps only their bounce.
+    const head = new Vector3(1.63, 3.43, 0).applyMatrix4(origin.matrix);
+    hero.push(head);
+    bounceOnly(head.x, head.y, head.z, 70, warm);
     add(slate, 1.63, 3.88, 0, 0.71, 0.36, 0.71, 0, spire);
     add(snow, 1.63, 3.96, 0, 0.58, 0.31, 0.58, 0, spire);
   }
@@ -560,6 +588,7 @@ export function buildVillage(maps: Surfaces, field: StreetLighting, terrain: (x:
   destination = 'cabin';
   site(-11, -14, 0.55);
   solid(4.85, 4.6, 4.7, 0.3);
+  occludes(4.4, 3.6, 4.4);
   // A projecting gable, carved porch and stacked log ends on the fireside cabin.
   const log = new CylinderGeometry(0.5, 0.5, 1, 9).rotateZ(Math.PI / 2);
   const trunk = new CylinderGeometry(0.5, 0.5, 1, 9).rotateX(Math.PI / 2);
@@ -598,7 +627,6 @@ export function buildVillage(maps: Surfaces, field: StreetLighting, terrain: (x:
     add(frame, x, 0.91, 2.34, 0.22, 0.07, 0.22);
     add(light, x, 1.095, 2.34, 0.169, 0.294, 0.169);
     add(spruce, x, 1.31, 2.34, 0.34, 0.16, 0.34, 0, spire);
-    footprint(0, x, 2.61, 3.3, 3.26, 0.53);
     for (const dx of [-0.088, 0.088]) add(frame, x + dx, 1.094, 2.432, 0.022, 0.31, 0.022);
   }
   add(timber, 0, 0.083, 2.05, 3.38, 0.17, 0.96);
@@ -636,6 +664,7 @@ export function buildVillage(maps: Surfaces, field: StreetLighting, terrain: (x:
   destination = '';
   site(18, -8, -0.76);
   solid(5.4, 4.4, 4.4, 0.36);
+  occludes(5, 3, 3.6);
   trimEaves(5.26, 2.93, 1.9);
   for (const sign of [-1, 1]) {
     for (const z of [-0.72, 0.72]) {
@@ -706,5 +735,5 @@ export function buildVillage(maps: Surfaces, field: StreetLighting, terrain: (x:
       result.add(mesh);
     }
   }
-  return { group: result, postWindow, sites, lamps };
+  return { group: result, postWindow, sites, lamps, hero };
 }

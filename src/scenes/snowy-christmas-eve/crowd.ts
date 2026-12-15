@@ -1,14 +1,13 @@
-import { shopBounce } from './surfaces';
 import {
   BoxGeometry, Color, LatheGeometry, Vector2, MeshBasicNodeMaterial, PlaneGeometry, type Texture, CylinderGeometry, DynamicDrawUsage, Group, InstancedMesh, MeshStandardNodeMaterial,
   Object3D, SphereGeometry, type BufferGeometry,
 } from 'three/webgpu';
 
 // One batch per silhouette. Joint transforms are evaluated in each pedestrian's local frame.
-export function buildCrowd(soft: Texture, field: Texture) {
+export function buildCrowd(soft: Texture) {
   const group = new Group();
+  // Lighting comes from the baked volume, wired in by the scene.
   const wool = new MeshStandardNodeMaterial({ roughness: 0.93 });
-  wool.emissiveNode = shopBounce(field);
   const root = new Object3D(), bone = new Object3D();
   const tint = new Color();
   const batches: { mesh: InstancedMesh; cursor: number }[] = [];

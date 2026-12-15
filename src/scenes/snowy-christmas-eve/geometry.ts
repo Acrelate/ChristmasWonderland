@@ -251,7 +251,7 @@ export function buildChristmasTree(fir: Texture) {
   const star = new Mesh(new ExtrudeGeometry(shape, { depth: 0.1, bevelEnabled: true, bevelSegments: 2, steps: 1, bevelSize: 0.03, bevelThickness: 0.03 }), starMaterial);
   star.position.set(0, 7.35, 0);
   group.add(star);
-  const starLight = new PointLight('#ffd9a0', 26, 16, 2);
+  const starLight = new PointLight('#ffd9a0', 60, 26, 2);
   starLight.position.set(0, 7.4, 0);
   group.add(starLight);
 
@@ -345,7 +345,7 @@ export function buildCabin(maps: Surfaces) {
   step.position.set(0, 0.04, 1.98);
   group.add(step);
 
-  const porchLight = new PointLight('#ffb46a', 7, 6, 2);
+  const porchLight = new PointLight('#ffb46a', 24, 11, 2);
   porchLight.position.set(0, 2.0, 2.3);
   group.add(porchLight);
 
@@ -354,7 +354,7 @@ export function buildCabin(maps: Surfaces) {
 
 /* ————— Path lanterns ————— */
 
-export function buildLantern() {
+export function buildLantern(shadows = true) {
   const group = new Group();
   const metal = new MeshStandardNodeMaterial({ color: new Color('#3a3230'), metalness: 0.6, roughness: 0.5 });
   const post = new Mesh(new CylinderGeometry(0.05, 0.08, 1.5, 8), metal);
@@ -388,8 +388,18 @@ export function buildLantern() {
   const base = new Mesh(new BoxGeometry(0.3, 0.1, 0.3), metal);
   base.position.y = 0.05;
   group.add(base);
-  const light = new PointLight('#ffc98a', 7, 6.5, 2);
+  // A real street lamp: 45 cd. The shadow is rendered once, since the scene
+  // around a lantern is fixed. WebGL2 keeps its texture budget for surfaces.
+  const light = new PointLight('#ffc98a', 45, 15, 2);
   light.position.y = 1.6;
+  light.castShadow = shadows;
+  light.shadow.mapSize.set(512, 512);
+  light.shadow.camera.near = 0.25;
+  light.shadow.camera.far = 15;
+  light.shadow.bias = -0.006;
+  light.shadow.normalBias = 0.04;
+  light.shadow.autoUpdate = false;
+  light.shadow.needsUpdate = true;
   group.add(light);
   return group;
 }
@@ -658,7 +668,7 @@ export function buildShop(maps: Surfaces) {
     dummy.updateMatrix();
     lamps.setMatrixAt(i + 8, dummy.matrix);
   }
-  const spill = new PointLight('#ffb055', 9, 5, 2);
+  const spill = new PointLight('#ffb055', 30, 12, 2);
   spill.position.set(0, 1.65, 2.55);
   group.add(lamps, spill);
   const wreath = new Mesh(new TorusGeometry(0.31, 0.09, 8, 28), spruce);

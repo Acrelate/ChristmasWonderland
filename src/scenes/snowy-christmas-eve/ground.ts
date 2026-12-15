@@ -1,45 +1,18 @@
 import {
-  CircleGeometry, DataTexture, Group, LinearFilter, Mesh, MeshBasicNodeMaterial, MeshStandardNodeMaterial,
-  PlaneGeometry, type PerspectiveCamera, type Texture,
+  CircleGeometry, Group, Mesh, MeshBasicNodeMaterial, MeshStandardNodeMaterial,
+  PlaneGeometry, type PerspectiveCamera,
 } from 'three/webgpu';
 import {
   cameraPosition, color, float, mix, mx_noise_float, normalMap, positionWorld, reflector, screenUV,
   texture, vec2, vec3,
 } from 'three/tsl';
-import type { DisposableBag } from '@/engine/core/disposable';
 import type { Surfaces } from './surfaces';
-import { lanes, trailLights } from './village';
-
-// The red channel accumulates light from shop fronts and lanterns, green stores
-// contact occlusion. Stamp the footprints once, in metres, in the builders.
-export function streetLighting(bag: DisposableBag) {
-  const n = 1024, density = n / 80;
-  const pixels = new Uint8Array(n * n * 4);
-  const map = new DataTexture(pixels, n, n);
-  map.minFilter = map.magFilter = LinearFilter;
-  map.needsUpdate = true;
-  bag.onDispose(() => map.dispose());
-  function stamp(channel: 0 | 1, x: number, z: number, width: number, depth: number, strength: number, yaw = 0) {
-    const c = Math.cos(yaw), s = Math.sin(yaw);
-    const r = Math.max(width, depth) * density * 0.6;
-    const u = n / 2 + x * density, v = n / 2 + z * density;
-    for (let j = Math.max(0, Math.floor(v - r)); j < Math.min(n, v + r); j++) {
-      for (let i = Math.max(0, Math.floor(u - r)); i < Math.min(n, u + r); i++) {
-        const dx = (i + 0.5 - u) * 2 / density, dz = (j + 0.5 - v) * 2 / density;
-        const a = (dx * c - dz * s) / width, b = (dz * c + dx * s) / depth;
-        const f = Math.max(0, 1 - a * a - b * b);
-        const k = (j * n + i) * 4 + channel;
-        pixels[k] = Math.min(255, pixels[k] + strength * f * f * 255);
-      }
-    }
-  }
-  return { map, stamp };
-}
-export type StreetLighting = ReturnType<typeof streetLighting>;
+import type { LightVolume } from './lightvolume';
+import { lanes } from './village';
 
 const lakeX = 24, lakeZ = 3, radius = 7.6;
 
-function groundMaterial(maps: Surfaces, field: Texture, mirror: ReturnType<typeof reflector> | null) {
+function groundMaterial(maps: Surfaces, light: LightVolume, mirror: ReturnType<typeof reflector> | null) {
   const material = new MeshStandardNodeMaterial();
   const p = positionWorld.xz;
   const drift = mx_noise_float(p.mul(0.59));
@@ -77,13 +50,9 @@ function groundMaterial(maps: Surfaces, field: Texture, mirror: ReturnType<typeo
   const print = boot.mul(p.y.smoothstep(-35, -31).oneMinus());
   const powder = snow.mul(drift.mul(0.13).add(1.23)).mul(print.mul(-0.44).add(1)).mul(path.mul(-0.22).add(1));
   const cobble = mix(vec3(1.4, 1.5, 1.72), vec3(0.65, 0.76, 0.88), wet).mul(stone);
-  const lights = texture(field, p.div(80).add(0.5));
-  const occlusion = lights.g.mul(-0.88).add(1);
+  // Sky light is cut down beside walls and under eaves, from the baked probes.
+  const occlusion = light.openness().mul(0.6).add(0.4);
   const ground = mix(powder, cobble, clear).mul(occlusion);
-  let pools = p.sub(vec2(...trailLights[0])).length().mul(-1.43).exp();
-  for (const light of trailLights.slice(1)) pools = pools.add(p.sub(vec2(...light)).length().mul(-1.43).exp());
-  const warmth = color('#ff9b45').mul(lights.r.mul(1.8).add(pools.mul(1.55))).mul(ground.add(0.055));
-
   // The pond and wet paving occupy one plane. A single virtual camera renders
   // both. Distort its sampling coordinates by the local normals and meltwater.
   const dist = p.sub(vec2(lakeX, lakeZ)).length().add(edge.mul(0.53));
@@ -95,7 +64,7 @@ function groundMaterial(maps: Surfaces, field: Texture, mirror: ReturnType<typeo
   const n = mix(snowN, rockN, clear);
   material.normalNode = normalMap(n, vec2(ice.mul(-0.74).add(0.92)));
   material.aoNode = occlusion;
-  material.emissiveNode = warmth;
+  // Lamp and window light on the ground comes from the baked light volume.
   if (mirror) {
     const grazing = cameraPosition.sub(positionWorld).normalize().y.abs().oneMinus().clamp(0, 1);
     const fresnel = grazing.pow(3.5).mul(0.49).add(0.039);
@@ -106,12 +75,12 @@ function groundMaterial(maps: Surfaces, field: Texture, mirror: ReturnType<typeo
     const luminance = reflected.dot(vec3(0.21, 0.72, 0.07));
     const sheen = luminance.smoothstep(0.15, 1.1).mul(0.72).add(0.28);
     const amount = mix(wet.mul(fresnel).mul(sheen), fresnel.add(0.22), ice).mul(occlusion);
-    material.emissiveNode = warmth.add(reflected.mul(amount));
-  }
+    light.apply(material, reflected.mul(amount));
+  } else light.apply(material);
   return material;
 }
 
-export function buildTerrain(maps: Surfaces, field: Texture, reflect: boolean, heightAt: (x: number, z: number) => number) {
+export function buildTerrain(maps: Surfaces, light: LightVolume, reflect: boolean, heightAt: (x: number, z: number) => number) {
   const geometry = new PlaneGeometry(160, 160, 162, 162);
   geometry.rotateX(-Math.PI / 2);
   const pos = geometry.attributes.position;
@@ -124,8 +93,8 @@ export function buildTerrain(maps: Surfaces, field: Texture, reflect: boolean, h
   disc.position.set(lakeX, 0, lakeZ);
   pond.add(disc);
   const mirror = reflect ? reflector({ target: disc, resolutionScale: 0.5, bounces: false }) : null;
-  const basic = groundMaterial(maps, field, null);
-  const full = mirror ? groundMaterial(maps, field, mirror) : basic;
+  const basic = groundMaterial(maps, light, null);
+  const full = mirror ? groundMaterial(maps, light, mirror) : basic;
   const ground = new Mesh(geometry, full);
   ground.receiveShadow = true;
   return {
