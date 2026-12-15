@@ -554,7 +554,7 @@ export function buildVillage(maps: Surfaces, terrain: (x: number, z: number) => 
     }
   }
   // Keep the six walking stops clear along the centre of the market.
-  for (const [x, z] of [[-22.62, 12.72], [-19.56, 5.36], [-22.45, -5.25], [5.68, 12.3]]) {
+  for (const [x, z] of [[-22.62, 12.72], [-19.56, 5.36], [-22.45, -5.25], [2.74, 12.15]]) {
     site(x, z, 0);
     destination = x < 0 ? 'market' : '';
     solid(0.73, 0.73, 1.76);

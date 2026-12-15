@@ -55,7 +55,7 @@ export function createSnowfall(clock: FxClock, softDot: Texture, count = 9000) {
   return snowMesh(geometry, clock, softDot, HEIGHT);
 }
 
-function billboardGeometry(count: number) {
+export function billboardGeometry(count: number) {
   const plane = new PlaneGeometry();
   const geometry = new InstancedBufferGeometry();
   geometry.setIndex(plane.index);
@@ -87,16 +87,26 @@ function snowMesh(geometry: InstancedBufferGeometry, clock: FxClock, softDot: Te
   const seed = attribute('aSeed', 'vec4') as unknown as ReturnType<typeof vec4>;
   const t = clock.time;
   const material = new SpriteNodeMaterial({ transparent: true, depthWrite: false, map: softDot });
-  material.scaleNode = vec2(seed.w.mul(0.04));
-  material.colorNode = color('#d2e4ff');
-  material.opacityNode = texture(softDot, uv()).a.mul(0.84);
+  // Advect the layers in the same wind field. Slow flakes flutter more,
+  // foreground flakes defocus and distant snow fades into the ground mist.
+  const gust = sin(t.mul(0.63).add(seed.y.mul(0.12))).mul(1.16).add(t.mul(0.41));
+  const sway = sin(t.mul(seed.w).add(seed.z)).mul(0.43);
+  const x = seed.x.add(gust).add(sway);
+  const z = seed.z.add(sin(t.mul(0.52).add(seed.x)).mul(0.74)).add(t.mul(0.13));
   // Double mod keeps y positive on both GLSL and WGSL remainder semantics.
   const y = seed.y.sub(t.mul(seed.w)).mod(HEIGHT).add(HEIGHT).mod(HEIGHT);
-  const x = seed.x.add(sin(t.mul(0.35).add(seed.y)).mul(1.1));
-  const z = seed.z.add(sin(t.mul(0.27).add(seed.x)).mul(0.9));
-  // Wrap the snowfall in world space to cover distant viewpoints.
   const wrapped = vec2(x, z).sub(cameraPosition.xz).add(35).mod(70).add(70).mod(70).sub(35).add(cameraPosition.xz);
-  material.positionNode = vec3(wrapped.x, y, wrapped.y);
+  const centre = vec3(wrapped.x, y, wrapped.y);
+  const distance = centre.sub(cameraPosition).length();
+  const near = distance.smoothstep(0.42, 5.2).oneMinus();
+  const far = distance.smoothstep(16, 34);
+  const scale = seed.w.mul(0.031).mul(near.mul(1.9).add(1)).mul(far.mul(-0.35).add(1));
+  material.positionNode = centre;
+  material.scaleNode = vec2(scale, scale.mul(sway.add(1.23)));
+  material.rotationNode = sway.add(gust.mul(0.074));
+  material.colorNode = mix(color('#fff8ea'), color('#b6d4ff'), far);
+  material.opacityNode = texture(softDot, uv()).a.mul(near.mul(-0.73).add(0.85))
+    .mul(distance.smoothstep(0.43, 1.65)).mul(far.oneMinus()).mul(y.smoothstep(0, 0.3));
 
   const points = new Mesh(geometry, material);
   points.frustumCulled = false;

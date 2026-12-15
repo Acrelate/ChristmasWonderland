@@ -1,12 +1,29 @@
-import { cameraPosition, materialColor, mx_noise_float, normalWorld, positionWorld, uv } from 'three/tsl';
+import { billboardGeometry } from './fx';
+import { attribute, texture, vec2, vec4, cameraPosition, materialColor, mx_noise_float, normalWorld, positionWorld, uv } from 'three/tsl';
 import {
-  BoxGeometry, Color, LatheGeometry, Vector2, MeshBasicNodeMaterial, PlaneGeometry, type Texture, CylinderGeometry, DynamicDrawUsage, Group, InstancedMesh, MeshStandardNodeMaterial,
+  Mesh, InstancedBufferAttribute, SpriteNodeMaterial, BoxGeometry, Color, LatheGeometry, Vector2, MeshBasicNodeMaterial, PlaneGeometry, type Texture, CylinderGeometry, DynamicDrawUsage, Group, InstancedMesh, MeshStandardNodeMaterial,
   Object3D, SphereGeometry, type BufferGeometry,
 } from 'three/webgpu';
 
 // One batch per silhouette. Joint transforms are evaluated in each pedestrian's local frame.
 export function buildCrowd(soft: Texture) {
   const group = new Group();
+  // Three soft puffs per exhalation share one draw call and follow each head.
+  const breathGeometry = billboardGeometry(96);
+  const puffs = new InstancedBufferAttribute(new Float32Array(96 * 4), 4).setUsage(DynamicDrawUsage);
+  breathGeometry.setAttribute('aBreath', puffs);
+  const puff = attribute('aBreath', 'vec4') as unknown as ReturnType<typeof vec4>;
+  const vapour = new SpriteNodeMaterial({ map: soft, transparent: true, depthWrite: false });
+  vapour.positionNode = puff.xyz;
+  vapour.scaleNode = vec2(puff.w.mul(0.35).add(0.087), puff.w.mul(0.226).add(0.083));
+  vapour.opacityNode = texture(soft, uv()).a.mul(puff.w.mul(Math.PI).sin()).mul(0.155)
+    .mul(cameraPosition.sub(puff.xyz).length().smoothstep(7, 16).oneMinus());
+  vapour.color.set('#c1d4e4');
+  const breath = new Mesh(breathGeometry, vapour);
+  breath.layers.set(1);
+  breath.frustumCulled = false;
+  group.add(breath);
+  let exhaled = 0;
   // Lighting comes from the baked volume, wired in by the scene.
   const wool = new MeshStandardNodeMaterial({ roughness: 0.93 });
   const weave = mx_noise_float(uv().mul(83)).mul(0.17).add(1);
@@ -115,6 +132,13 @@ export function buildCrowd(soft: Texture) {
     if (n % 2) part(box, scarf, 0.081, hip + 0.423, 0.172, 0.086, 0.343, 0.032, -0.16, 0.13);
     root.rotation.y += turn;
     root.updateMatrix();
+    for (let k = 0; k < 3; k++) {
+      const age = ((t + n * 1.39 - k * 0.125) % (3.35 + 0.16 * (n % 5))) / 0.96;
+      if (age <= 0 || age >= 1) continue;
+      const reach = (0.164 + 0.37 * age) * size, angle = yaw + turn;
+      puffs.setXYZW(exhaled++, x + reach * Math.sin(angle) + age * age * 0.14,
+        (hip + 0.66 + age * age * 0.224) * size, z + reach * Math.cos(angle), age);
+    }
     part(round, hair, 0, hip + 0.703, 0.001, 0.222, 0.255, 0.224);
     part(round, skin, 0, hip + 0.695, 0.054, 0.182, 0.241, 0.184);
     for (const side of [-1, 1]) {
@@ -143,6 +167,7 @@ export function buildCrowd(soft: Texture) {
     [14, 8.31, 2.96, -1.18], [15, 10.5, 2.8, 1.07], [16, 11.24, 2.84, 1.145],
   ];
   function update(t: number) {
+    exhaled = 0;
     for (const batch of batches) batch.cursor = 0;
     for (const [id, offset, depth, heading] of shoppers) {
       person(id, -21 + offset, depth, heading, t);
@@ -164,8 +189,10 @@ export function buildCrowd(soft: Texture) {
       mesh.count = cursor;
       mesh.instanceMatrix.needsUpdate = true;
     }
+    breathGeometry.instanceCount = exhaled;
+    puffs.needsUpdate = true;
     init = false;
   }
   update(0);
-  return { group, update };
+  return { group, update, breath };
 }
