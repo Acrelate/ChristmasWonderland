@@ -1,5 +1,6 @@
 import { lensflare } from 'three/addons/tsl/display/LensflareNode.js';
 import { braziers } from './fires';
+import { createGait } from './gait';
 import { loadProps } from './props';
 import { buildInterior } from './interiors';
 import { buildCrowd } from './crowd';
@@ -308,6 +309,23 @@ export async function createSnowyChristmasScene(ctx: ViewportContext, hooks: Hoo
   }
   const tour = interactions(ctx, camera, controls, tree, gifts, cabin, village, terrain.pond, shop, room, hooks, finishCinematic, () => cinematic);
   outside.add(tour.sparks);
+  const gait = createGait();
+  const right = new Vector3(), baseEye = new Vector3(), offset = new Vector3();
+  function trackListener(step: number) {
+    camera.updateMatrixWorld();
+    right.setFromMatrixColumn(camera.matrixWorld, 0);
+    const p = camera.position;
+    let distance = 10, pan = 0;
+    if (!active) for (const fire of village.fires) {
+      const d = offset.subVectors(fire, p).length();
+      if (d < distance) {
+        distance = d;
+        pan = offset.dot(right) / Math.max(d, 0.5);
+      }
+    }
+    const snow = p.z < -32 || Math.hypot(p.x, p.z) < 5 || (p.z > 15 && Math.abs(p.x) > 2.7);
+    hooks.ambience((1 - distance / 10) ** 2, pan, !!active, step, snow);
+  }
   let capture: ((blob: Blob | null) => void) | undefined;
 
   /* ————— Post-processing: restrained bloom, AgX handles exposure ————— */
@@ -397,12 +415,14 @@ export async function createSnowyChristmasScene(ctx: ViewportContext, hooks: Hoo
     capture(done) { capture = done; },
     seek(time) {
       tour.reset();
+      gait.reset();
       cinematicT = Math.max(0, time);
       cinematic = true;
       controls.enabled = false;
     },
     replay() {
       tour.reset();
+      gait.reset();
       cinematic = true;
       cinematicT = 0;
       controls.enabled = false;
@@ -433,6 +453,7 @@ export async function createSnowyChristmasScene(ctx: ViewportContext, hooks: Hoo
         lastCrowdTime = time;
       }
       tree.star.rotation.y = Math.sin(time * 0.4) * 0.3;
+      let walked = 0;
       if (cinematic) {
         cinematicT = Math.min(cinematicT + dt, CINEMATIC_END);
         const progress = cinematicT / CINEMATIC_END;
@@ -442,19 +463,29 @@ export async function createSnowyChristmasScene(ctx: ViewportContext, hooks: Hoo
         controls.target.lerpVectors(startTarget, arrivalTarget, t);
         camera.lookAt(controls.target);
         if (cinematicT >= CINEMATIC_END) finishCinematic();
-      } else tour.update(dt);
+      } else walked = tour.update(dt);
+      const pose = cinematic || active ? gait.reset() : gait.advance(dt, walked, hooks.reduced());
+      trackListener(pose.step);
       roaming = !active && !cinematic && tour.isRoaming();
       if (!active && !cinematic) village.updateProps(camera.position, economy);
       project(dt);
     },
     render() {
-      if (usePost && !economy) {
-        post ??= createPipeline();
-        post.render();
-      } else {
-        post?.dispose();
-        post = undefined;
-        renderer.render(scene, camera);
+      baseEye.copy(camera.position);
+      camera.position.addScaledVector(right, gait.pose.sway);
+      camera.position.y += gait.pose.rise;
+      try {
+        if (usePost && !economy) {
+          post ??= createPipeline();
+          post.render();
+        } else {
+          post?.dispose();
+          post = undefined;
+          renderer.render(scene, camera);
+        }
+      } finally {
+        camera.position.copy(baseEye);
+        camera.updateMatrixWorld();
       }
       if (capture) {
         const done = capture;

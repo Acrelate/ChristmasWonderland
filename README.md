@@ -4,7 +4,7 @@
 
 ![The plaza on the realism branch, captured in WebGPU](public/previews/realism.png)
 
-[Market](public/previews/realism-market.png) · [Forest trail](public/previews/realism-trail.png) · [Rendering notes and local measurements](docs/planning/realism-update.md)
+[On foot](public/previews/realism-walk.png) · [Market](public/previews/realism-market.png) · [Forest trail](public/previews/realism-trail.png) · [Rendering notes and local measurements](docs/planning/realism-update.md)
 
 The `realism` branch opens straight into a real-time winter village. Follow the lanterns past the market and frozen pond, or skip the opening shot and explore freely. Legacy introduction links open the village directly. The original `#/scenes/snowy-christmas-eve` link still works. The public links reflect the last deployed version.
 
@@ -19,7 +19,7 @@ The `realism` branch opens straight into a real-time winter village. Follow the 
 - **摊街漫游** offers six stops along the market. **减少动态效果** freezes the pedestrians and oven flicker and skips camera flights.
 - Click a gift to lift its lid and read a greeting. Click the star to send a wave of light down the tree.
 - Select the cabin or post office to brighten its windows. Use **探索** for keyboard-friendly access to the plaza, cabin, post office, market and pier. **返回** restores the saved view.
-- **截图** saves a PNG without the interface. **设置** offers a lighter rendering mode and reduced motion. Sound begins muted.
+- **截图** saves a PNG without the interface. **设置** offers a lighter rendering mode and reduced motion. Sound begins muted. Enable it with **M** for directional fire crackle and footfalls. Reduced motion disables camera bob while retaining footsteps.
 - Standard WebGPU uses directional light probes, ambient occlusion, bloom, mist, depth of field, a half-resolution planar reflection and 9,000 falling snowflakes. WebGL2 uses direct rendering and procedural ice. Light mode also skips bloom and reflection, caps DPR at 1 and uses 3,500 flakes. Reduced motion skips camera flights and limits snow to 1,200 flakes.
 
 ## Tech stack
@@ -91,6 +91,8 @@ src/
     ├── index.tsx        # React adapter: viewport, sound, replay
     ├── scene.ts         # Assembly, lighting, cinematography, post-processing
     ├── village.ts       # Building batches, market, pier and path coordinates
+    ├── fires.ts         # Volumetric flames, smoke, embers and flickering lights
+    ├── gait.ts          # Distance-based camera motion and footfalls
     ├── props.ts         # glTF street furniture and market props
     ├── ground.ts        # Snow, paving, ice and planar reflections
     ├── lightvolume.ts   # Baked irradiance and sky visibility

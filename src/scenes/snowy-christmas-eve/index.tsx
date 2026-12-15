@@ -34,6 +34,7 @@ export default function SnowyChristmasEveScene() {
       economy: () => state.current.economy,
       reduced: () => state.current.reduced,
       chime: () => soundRef.current?.chime(),
+      ambience: (...args) => soundRef.current?.ambience(...args),
     });
     handleRef.current = handle;
     if (returning.current) handle.act('skip');
@@ -175,7 +176,7 @@ export default function SnowyChristmasEveScene() {
               <label className="flex items-center gap-2 pt-3"><input type="checkbox" checked={economy}
                 onChange={e => setEconomy(e.target.checked)} />轻量画质 · 减少雪花，关闭辉光与反射</label>
               <label className="flex items-center gap-2 py-3"><input type="checkbox" checked={reduced}
-                onChange={e => setReduced(e.target.checked)} />减少动态效果，跳过开场</label>
+                onChange={e => setReduced(e.target.checked)} />减少动态效果 · 关闭步行起伏，跳过开场</label>
               <p>室外拖动转头，滚轮或双指开合前后移动。WASD 或方向键移动，Shift 加速，Q 降 E 升。触屏用左侧摇杆移动、右侧箭头升降。「步行」落到街面，定位键回广场。室内拖动环视、缩放。按 H 隐藏界面，按 R 重播。</p>
             </>}
           </section>

@@ -25,6 +25,7 @@ export interface Hooks {
   onCinematicEnd: () => void;
   onPanel: (key: Place | 'gift' | null) => void;
   chime: () => void;
+  ambience: (fire: number, pan: number, indoors: boolean, step: number, snow: boolean) => void;
   paused: () => boolean;
   reduced: () => boolean;
   economy: () => boolean;
@@ -250,7 +251,9 @@ export function interactions(ctx: ViewportContext, camera: PerspectiveCamera, co
   });
 
   function update(dt: number) {
+    let walked = 0;
     if (flight) {
+      const oldZ = camera.position.z;
       const { from, to } = flight;
       flight.time = hooks.reduced() ? 1 : Math.min(1, flight.time + dt / (flight.walking ? 1.25 : 2.2));
       const t = (1 - Math.cos(Math.PI * flight.time)) / 2;
@@ -264,9 +267,10 @@ export function interactions(ctx: ViewportContext, camera: PerspectiveCamera, co
       }
       controls.target.lerpVectors(from.target, to.target, travel);
       camera.lookAt(controls.target);
+      if (flight.walking && !hooks.reduced()) walked = Math.abs(camera.position.z - oldZ);
       if (flight.time === 1) flight = undefined;
     } else if (doorstep) controls.update();
-    else free.update(dt);
+    else walked = free.update(dt);
     if (gift) gift.hinge.rotation.x = hooks.reduced() ? -1.8 : Math.max(-1.8, gift.hinge.rotation.x - dt * 4);
     const gain = 1 - Math.exp(-dt * 5);
     cabin.windowMaterial.color.lerp(selected === 'cabin' ? cabinBright : cabinColor, gain);
@@ -283,6 +287,7 @@ export function interactions(ctx: ViewportContext, camera: PerspectiveCamera, co
       spark.position.set(Math.sin(i * 2.4) * t, t * (1 + i % 5 * 0.36) - t * t, Math.cos(i * 2.4) * t);
       spark.scale.setScalar(burst);
     });
+    return walked;
   }
   return { act, update, reset, sparks, isRoaming: () => roaming, steer: free.steer, stopMoving: free.reset };
 }
