@@ -117,6 +117,10 @@ GitHub Pages, via `.github/workflows/deploy-pages.yml`: pnpm install → `pnpm b
 
 The earlier interactive aurora-tree page lives in this repository's Git history; the noel.js particle film grew into its own project. Architecture and visual direction inspired by [Vitrine](https://github.com/felixpy/vitrine) (MIT, © Felix Yang).
 
+## 致谢与社区
+
+- [LINUX DO](https://linux.do/) — 新的理想型社区。
+
 ## License
 
 MIT
